@@ -122,6 +122,11 @@ USE_TZ = True
 STATIC_URL = 'static/'
 STATIC_ROOT = BASE_DIR / 'staticfiles'
 
+# Authentification Cold Chain
+LOGIN_URL = 'login'
+LOGIN_REDIRECT_URL = 'dashboard'
+LOGOUT_REDIRECT_URL = 'login'
+
 
 # ==========================================
 # CONFIGURATION MQTT (HiveMQ / Mosquitto + ESP8266)
@@ -143,7 +148,7 @@ ALERT_EMAIL_RECIPIENT = os.getenv('ALERT_EMAIL_RECIPIENT', 'jamaleddineahmed972@
 ALERT_PHONE_NUMBER = os.getenv('ALERT_PHONE_NUMBER', '+212696860564')
 
 # Seuil de température pour déclenchement des alertes (°C)
-ALERT_TEMP_THRESHOLD = float(os.getenv('ALERT_TEMP_THRESHOLD', 30.0))
+ALERT_TEMP_THRESHOLD = float(os.getenv('ALERT_TEMP_THRESHOLD', 8.0))
 
 # WhatsApp - Option 1 : Green-API (Scannez un QR code sur green-api.com - 100% fonctionnel)
 GREEN_API_INSTANCE_ID = os.getenv('GREEN_API_INSTANCE_ID', '')

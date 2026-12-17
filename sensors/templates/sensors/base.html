@@ -1,70 +1,70 @@
 {% load static %}
 <!DOCTYPE html>
-<html lang="fr" data-theme="dark">
+<html lang="fr">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}ThermoPulse — Surveillance IoT &amp; MQTT{% endblock %}</title>
+    <title>{% block title %}ThermoPulse — Cold Chain IoT &amp; MQTT{% endblock %}</title>
 
-    <!-- Prevent theme flash before first paint -->
-    <script>
-        (function () {
-            try {
-                var saved = localStorage.getItem('tp-theme');
-                if (saved === 'light' || saved === 'dark') {
-                    document.documentElement.setAttribute('data-theme', saved);
-                }
-            } catch (_) {}
-        })();
-    </script>
-
-    <!-- ui-ux-pro-max Dashboard Data Typography: Fira Sans + Fira Code -->
+    <!-- Editorial & Telemetry Typography: Space Grotesk, DM Sans, IBM Plex Mono -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Fira+Code:wght@400;500;600;700&family=Fira+Sans:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400&family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
 
     <!-- Bootstrap 5.3 Grid/Modals & FontAwesome Icons -->
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
 
-    <!-- ThermoPulse Glassmorphic Telemetry Design System -->
-    <link href="{% static 'sensors/css/design-system.css' %}?v=3" rel="stylesheet">
+    <!-- Swiss Industrial Design System -->
+    <link href="{% static 'sensors/css/design-system.css' %}?v=2" rel="stylesheet">
     {% block extra_head %}{% endblock %}
 </head>
 <body>
-    <!-- Atomic screen-reader status announcements (ui-ux-pro-max a11y pattern) -->
-    <div id="tpA11yStatus" class="sr-only-live" role="status" aria-atomic="true"></div>
-
     <div class="tp-shell">
-        <!-- Fixed Glassmorphic Sidebar -->
+        <!-- Fixed Architectural Sidebar -->
         {% include "sensors/partials/_navbar.html" %}
 
-        <!-- Fluid Workspace -->
+        <!-- Right Fluid Workspace -->
         <div class="tp-workspace">
-            <!-- Sticky Telemetry Topbar -->
+            <!-- Sticky Utility Topbar -->
             <header class="tp-topbar">
                 <div class="tp-topbar-left">
-                    <button type="button" id="tpMenuToggle" class="tp-menu-toggle" aria-label="Ouvrir le menu de navigation" aria-controls="tpSidebar" aria-expanded="false">
-                        <i class="fa-solid fa-bars" aria-hidden="true"></i>
+                    <button type="button" id="tpMenuToggle" class="tp-menu-toggle" aria-label="Ouvrir le menu">
+                        <i class="fa-solid fa-bars"></i>
                     </button>
-                    <span class="tp-breadcrumb-title">{% block topbar_title %}Supervision IoT{% endblock %}</span>
+                    <span class="tp-breadcrumb-title">{% block topbar_title %}Supervision Cold Chain{% endblock %}</span>
                 </div>
 
                 <div class="tp-topbar-meta">
-                    <button type="button" id="tpLiveToggle" class="tp-live-switch" aria-pressed="true" title="Mettre en pause ou reprendre la télémétrie temps réel">
-                        <span class="tp-status-dot online" aria-hidden="true"></span>
+                    {% if request.user.is_authenticated %}
+                        <span class="tp-chip neutral d-none d-md-inline-flex">
+                            <i class="fa-regular fa-user"></i>
+                            <span>Bonjour <strong>{{ request.user.first_name|default:request.user.username }}</strong></span>
+                            {% if profil %}
+                                <span class="font-mono text-muted">· {{ profil.get_role_display }}</span>
+                            {% endif %}
+                        </span>
+                    {% endif %}
+
+                    <button type="button" id="tpLiveToggle" class="tp-live-switch" title="Mettre en pause ou reprendre la télémétrie temps réel">
+                        <span class="tp-status-dot online"></span>
                         <span id="tpLiveLabel">LIVE · 10s</span>
                     </button>
 
-                    <button type="button" id="tpThemeToggle" class="tp-theme-toggle" aria-label="Basculer entre le thème sombre et le thème clair" title="Changer de thème (Sombre / Clair)">
-                        <i id="tpThemeIcon" class="fa-solid fa-sun" aria-hidden="true"></i>
-                        <span id="tpThemeLabel" class="d-none d-md-inline">Clair</span>
-                    </button>
-
-                    <button type="button" id="tpRefreshBtn" class="tp-btn tp-btn-outline tp-btn-sm" title="Actualiser toute la page">
-                        <i class="fa-solid fa-rotate" aria-hidden="true"></i>
+                    <button type="button" onclick="window.location.reload()" class="tp-btn tp-btn-outline tp-btn-sm" title="Actualiser les graphiques et tableaux">
+                        <i class="fa-solid fa-rotate"></i>
                         <span class="d-none d-sm-inline">Actualiser</span>
                     </button>
+
+                    {% if request.user.is_authenticated %}
+                        <form method="post" action="{% url 'logout' %}" class="m-0">
+                            {% csrf_token %}
+                            <button type="submit" class="tp-btn tp-btn-dark tp-btn-sm">
+                                <i class="fa-solid fa-right-from-bracket"></i>
+                                <span class="d-none d-sm-inline">Déconnexion</span>
+                            </button>
+                        </form>
+                    {% endif %}
                 </div>
             </header>
 
@@ -74,9 +74,9 @@
                 {% block content %}{% endblock %}
             </main>
 
-            <!-- Telemetry Footer -->
+            <!-- Quiet Engineering Footer -->
             <footer class="tp-footer">
-                <div><strong>ThermoPulse</strong> · Supervision ESP8266, DHT11 &amp; MQTT</div>
+                <div><strong>ThermoPulse Cold Chain</strong> · Surveillance 2°C – 8°C · ESP8266, DHT11 &amp; MQTT</div>
                 <div class="font-mono">Dernière synchro : <span id="tpLastSyncTime">—</span></div>
             </footer>
         </div>
@@ -87,7 +87,7 @@
 
     <!-- Scripts -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="{% static 'sensors/js/app.js' %}?v=3"></script>
+    <script src="{% static 'sensors/js/app.js' %}?v=2"></script>
     {% block extra_scripts %}{% endblock %}
 </body>
 </html>

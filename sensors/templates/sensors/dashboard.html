@@ -4,21 +4,25 @@
 {% block topbar_title %}Tableau de bord · Télémétrie Live{% endblock %}
 
 {% block content %}
-<!-- 1. EN-TÊTE OPÉRATIONNEL -->
+<!-- 1. EN-TÊTE OPÉRATIONNEL + PROFIL UTILISATEUR (MISSION 2) -->
 <div class="tp-page-head">
     <div>
-        <div class="tp-eyebrow">Station {{ mqtt_device_id }} · Plage conforme {{ temp_min }}°C – {{ temp_max }}°C</div>
-        <h1 class="tp-h1">Supervision Thermique &amp; Contrôle MQTT</h1>
+        <div class="tp-eyebrow">
+            Bonjour {{ request.user.first_name|default:request.user.username }}
+            {% if profil %} · {{ profil.get_role_display }} ({{ profil.role }}){% endif %}
+            · Plage conforme {{ temp_min }}°C – {{ temp_max }}°C
+        </div>
+        <h1 class="tp-h1">Supervision Cold Chain &amp; Contrôle MQTT</h1>
         <p class="tp-lead">Télémétrie temps réel DHT11, diagnostic matériel ESP8266, pilotage LED distant et journal analytique.</p>
     </div>
     <div class="d-flex align-items-center gap-2 flex-wrap">
-        <a href="/export/csv/?date={{ selected_date }}" class="tp-btn tp-btn-dark tp-btn-sm">
+        <a href="{% url 'export_csv' %}?date={{ selected_date }}" class="tp-btn tp-btn-dark tp-btn-sm">
             <i class="fa-solid fa-file-csv" aria-hidden="true"></i>
             <span>CSV ({{ selected_date }})</span>
         </a>
-        <a href="/incidents/" class="tp-btn tp-btn-outline tp-btn-sm">
+        <a href="{% url 'incidents' %}" class="tp-btn tp-btn-outline tp-btn-sm">
             <i class="fa-solid fa-bell" aria-hidden="true"></i>
-            <span>Incidents</span>
+            <span>Voir les incidents</span>
         </a>
     </div>
 </div>
@@ -139,53 +143,47 @@
     </div>
 </div>
 
-<!-- 3. BANDEAU MÉTRIQUES JOURNALIÈRES -->
+<!-- 3. BANDEAU MÉTRIQUES JOURNALIÈRES + COMPTEURS INCIDENTS (MISSION 4) -->
 <div class="tp-stat-strip" aria-label="Indicateurs journaliers">
     <div class="tp-stat-cell">
-        <span class="tp-stat-label">
-            <span>Conformité ({{ selected_date }})</span>
-            <i class="fa-solid fa-shield-halved" style="color: var(--signal-ok-text);" aria-hidden="true"></i>
-        </span>
-        <span class="tp-stat-value" style="color: {% if conformity_rate >= 95 %}var(--signal-ok-text){% elif conformity_rate >= 80 %}var(--signal-warn-text){% else %}var(--signal-alert-text){% endif %};">
+        <span class="tp-stat-label">Conformité ({{ selected_date }})</span>
+        <span class="tp-stat-value" style="color: {% if conformity_rate >= 95 %}var(--signal-ok){% elif conformity_rate >= 80 %}var(--signal-warn){% else %}var(--signal-alert){% endif %};">
             {{ conformity_rate }}%
         </span>
-        <span class="tp-stat-note">Mesures dans [{{ temp_min }}°C – {{ temp_max }}°C]</span>
+        <span class="tp-stat-note">{{ stats.total_count|default:0 }} relevé(s) · Min {{ stats.min_temp|floatformat:1|default:"—" }}° / Max {{ stats.max_temp|floatformat:1|default:"—" }}°</span>
     </div>
 
-    <div class="tp-stat-cell">
-        <span class="tp-stat-label">
-            <span>Amplitude Thermique</span>
-            <i class="fa-solid fa-arrows-up-down" style="color: var(--signal-warn-text);" aria-hidden="true"></i>
-        </span>
-        <span class="tp-stat-value">
-            {{ stats.min_temp|floatformat:1|default:"—" }}° / {{ stats.max_temp|floatformat:1|default:"—" }}°
-        </span>
-        <span class="tp-stat-note">Moyenne : <strong class="font-mono">{{ stats.avg_temp|floatformat:1|default:"—" }} °C</strong></span>
-    </div>
-
-    <div class="tp-stat-cell">
-        <span class="tp-stat-label">
-            <span>Volume de Relevés</span>
-            <i class="fa-solid fa-database" style="color: var(--signal-hum-text);" aria-hidden="true"></i>
-        </span>
-        <span class="tp-stat-value">{{ stats.total_count|default:0 }}</span>
-        <span class="tp-stat-note">Humidité moy. : <strong class="font-mono">{{ stats.avg_hum|floatformat:1|default:"—" }} %</strong></span>
-    </div>
-
-    <div id="kpiIncidentCard" class="tp-stat-cell {% if active_incident %}is-incident{% endif %}">
-        <span class="tp-stat-label">
-            <span>Statut Incident</span>
-            <i class="fa-solid fa-bell" aria-hidden="true"></i>
-        </span>
-        <span id="kpiIncidentValue" class="tp-stat-value" style="color: {% if active_incident %}var(--signal-alert-text){% else %}var(--signal-ok-text){% endif %};">
-            {% if active_incident %}ACTIF #{{ active_incident.id }}{% else %}NORMAL{% endif %}
+    <div id="kpiIncidentCard" class="tp-stat-cell {% if open_incidents_count > 0 %}is-incident{% endif %}">
+        <span class="tp-stat-label">Incidents Ouverts</span>
+        <span id="kpiIncidentValue" class="tp-stat-value" style="color: {% if open_incidents_count > 0 %}var(--signal-alert){% else %}var(--signal-ok){% endif %};">
+            {{ open_incidents_count }}
         </span>
         <span id="kpiIncidentNote" class="tp-stat-note d-flex align-items-center justify-content-between gap-2">
             {% if active_incident %}
-                <span>{{ active_incident.compteur_alertes }} alerte(s)</span>
-                <a href="/incidents/" class="fw-semibold text-decoration-none" style="color: var(--signal-alert-text);">Chatgroup &rarr;</a>
+                <span>Incident #{{ active_incident.id }} en cours</span>
+                <a href="{% url 'incidents' %}" class="fw-semibold text-decoration-none" style="color: var(--signal-alert);">Acquitter &rarr;</a>
             {% else %}
                 <span>Aucune anomalie en cours</span>
+            {% endif %}
+        </span>
+    </div>
+
+    <div class="tp-stat-cell">
+        <span class="tp-stat-label">Incidents Clôturés</span>
+        <span class="tp-stat-value" style="color: var(--signal-ok);">{{ closed_incidents_count }}</span>
+        <span class="tp-stat-note">Historique clôturé &amp; archivé</span>
+    </div>
+
+    <div class="tp-stat-cell">
+        <span class="tp-stat-label">Opérateur Connecté</span>
+        <span class="tp-stat-value" style="font-size: 1.05rem;">
+            {{ request.user.first_name|default:request.user.username }}
+        </span>
+        <span class="tp-stat-note">
+            {% if profil %}
+                Rôle : <strong>{{ profil.get_role_display }}</strong>
+            {% else %}
+                Aucun profil Operateur associé
             {% endif %}
         </span>
     </div>

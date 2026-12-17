@@ -15,8 +15,8 @@ DHT dht(DHTPIN, DHTTYPE);
 // ============================================================
 // 2. CONFIGURATION WI-FI (2.4 GHz OBLIGATOIRE) ET BROKER MQTT
 // ============================================================
-const char* WIFI_SSID     = "RITAJDELICE 2.4G";
-const char* WIFI_PASSWORD = "RITAJ2020";
+const char* WIFI_SSID     = "Et@ehei";
+const char* WIFI_PASSWORD = "eheio2023";
 
 const char* MQTT_BROKER   = "broker.hivemq.com";
 const int   MQTT_PORT     = 1883;

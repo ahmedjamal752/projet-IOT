@@ -621,9 +621,16 @@
         const dtObj = new Date(data.dt);
         if (Number.isNaN(dtObj.getTime())) return;
 
-        // Only append if the viewed date matches today's UTC date from the API
+        // Si une nouvelle mesure arrive pour une date plus récente (ex: aujourd'hui), bascule le graphique en direct
         const apiDateUtc = dtObj.toISOString().slice(0, 10);
-        if (chartState.selectedDate && apiDateUtc !== chartState.selectedDate) return;
+        if (chartState.selectedDate && apiDateUtc > chartState.selectedDate) {
+            chartState.selectedDate = apiDateUtc;
+            chartState.labels = [];
+            chartState.temps = [];
+            chartState.hums = [];
+        } else if (chartState.selectedDate && apiDateUtc !== chartState.selectedDate) {
+            return;
+        }
 
         const hh = String(dtObj.getUTCHours()).padStart(2, '0');
         const mm = String(dtObj.getUTCMinutes()).padStart(2, '0');
@@ -690,28 +697,29 @@
         const kpiVal = document.getElementById('kpiIncidentValue');
         const kpiNote = document.getElementById('kpiIncidentNote');
 
+        const openCount = typeof data.open_incidents_count === 'number' ? data.open_incidents_count : (inc ? 1 : 0);
         if (inc) {
             if (banner) banner.classList.remove('d-none');
             if (bannerTitle) bannerTitle.textContent = `Incident #${inc.id} — ${inc.compteur_alertes} alerte(s)`;
             if (bannerMeta) bannerMeta.textContent = `Max ${Number(inc.temp_max).toFixed(1)}°C · Durée ${inc.duree}`;
             if (sideCount) {
-                sideCount.textContent = String(inc.compteur_alertes);
+                sideCount.textContent = String(openCount);
                 sideCount.classList.remove('d-none');
             }
             if (kpiCard) kpiCard.classList.add('is-incident');
             if (kpiVal) {
-                kpiVal.textContent = `ACTIF #${inc.id}`;
+                kpiVal.textContent = String(openCount);
                 kpiVal.style.color = 'var(--signal-alert-text)';
             }
             if (kpiNote) {
-                kpiNote.innerHTML = `<span>${inc.compteur_alertes} alerte(s)</span><a href="/incidents/" class="fw-semibold text-decoration-none" style="color: var(--signal-alert-text);">Chatgroup &rarr;</a>`;
+                kpiNote.innerHTML = `<span>Incident #${inc.id} en cours</span><a href="/incidents/" class="fw-semibold text-decoration-none" style="color: var(--signal-alert-text);">Acquitter &rarr;</a>`;
             }
         } else {
             if (banner) banner.classList.add('d-none');
             if (sideCount) sideCount.classList.add('d-none');
             if (kpiCard) kpiCard.classList.remove('is-incident');
             if (kpiVal) {
-                kpiVal.textContent = 'NORMAL';
+                kpiVal.textContent = '0';
                 kpiVal.style.color = 'var(--signal-ok-text)';
             }
             if (kpiNote) {

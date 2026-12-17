@@ -12,6 +12,7 @@ import paho.mqtt.client as mqtt
 import paho.mqtt.publish as mqtt_publish
 
 from .models import Dht11, LedState
+from .services import traiter_mesure
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +100,7 @@ def handle_mqtt_message(topic, payload_bytes, log_fn=None, err_fn=None):
                 temp=temp,
                 hum=hum,
             )
+            traiter_mesure(entry)
             msg = f"[MQTT] {topic} -> Temp={temp:.1f}°C, Hum={hum:.1f}% (Enregistré ID #{entry.id})"
             if log_fn:
                 log_fn(msg)

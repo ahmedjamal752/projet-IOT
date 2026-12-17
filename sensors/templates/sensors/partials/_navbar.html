@@ -1,101 +1,92 @@
 <aside id="tpSidebar" class="tp-sidebar" aria-label="Navigation principale">
     <div class="tp-sidebar-brand">
-        <a href="/dashboard/" class="tp-brand-link">
-            <span class="tp-brand-emblem" aria-hidden="true">TP</span>
+        <a href="{% url 'dashboard' %}" class="tp-brand-link">
+            <span class="tp-brand-emblem">TP</span>
             <span>
                 <span class="tp-brand-name">ThermoPulse</span>
-                <span class="tp-brand-tag">IoT Lab · MQTT</span>
+                <span class="tp-brand-tag">Cold Chain · MQTT</span>
             </span>
         </a>
-        <button type="button" id="tpSidebarClose" class="btn btn-sm text-secondary d-lg-none p-2" aria-label="Fermer le menu">
-            <i class="fa-solid fa-xmark fs-5" aria-hidden="true"></i>
+        <button type="button" id="tpSidebarClose" class="btn btn-sm text-secondary d-lg-none p-1" aria-label="Fermer le menu">
+            <i class="fa-solid fa-xmark fs-5"></i>
         </button>
     </div>
 
     <nav class="tp-sidebar-nav">
         <div class="tp-nav-section-label">Surveillance</div>
 
-        <a href="/dashboard/" class="tp-nav-item {% if request.path == '/dashboard/' or request.path == '/api/dashboard/' or request.path == '/' %}active{% endif %}">
+        <a href="{% url 'dashboard' %}" class="tp-nav-item {% if request.path == '/dashboard/' or request.path == '/api/dashboard/' or request.path == '/' %}active{% endif %}">
             <span class="tp-nav-item-left">
-                <i class="fa-solid fa-gauge-high" aria-hidden="true"></i>
+                <i class="fa-solid fa-chart-line"></i>
                 <span>Tableau de bord</span>
             </span>
         </a>
 
-        <a href="/incidents/" class="tp-nav-item {% if '/incidents/' in request.path %}active{% endif %}">
+        <a href="{% url 'incidents' %}" class="tp-nav-item {% if '/incidents/' in request.path %}active{% endif %}">
             <span class="tp-nav-item-left">
-                <i class="fa-solid fa-bell" aria-hidden="true"></i>
-                <span>Incidents &amp; Chat</span>
+                <i class="fa-solid fa-bell"></i>
+                <span>Voir les incidents</span>
             </span>
-            <span id="sidebarIncidentCount" class="tp-nav-counter {% if not active_incident %}d-none{% endif %}">
-                {% if active_incident %}{{ active_incident.compteur_alertes }}{% else %}0{% endif %}
+            {% if open_incidents_count %}
+                <span class="tp-nav-counter">{{ open_incidents_count }}</span>
+            {% endif %}
+        </a>
+
+        <div class="tp-nav-section-label has-top-gap">Données &amp; API</div>
+
+        <a href="{% url 'latest' %}" target="_blank" rel="noopener" class="tp-nav-item">
+            <span class="tp-nav-item-left">
+                <i class="fa-solid fa-bolt"></i>
+                <span>Dernière mesure (/latest/)</span>
             </span>
         </a>
 
-        {% if request.path == '/dashboard/' or request.path == '/api/dashboard/' or request.path == '/' %}
-            <div class="tp-nav-section-label has-top-gap">Modules Live</div>
-
-            <a href="#telemetrySection" class="tp-nav-item">
-                <span class="tp-nav-item-left">
-                    <i class="fa-solid fa-temperature-half" aria-hidden="true"></i>
-                    <span>Capteur &amp; LED</span>
-                </span>
-            </a>
-
-            <a href="#chartsSection" class="tp-nav-item">
-                <span class="tp-nav-item-left">
-                    <i class="fa-solid fa-chart-area" aria-hidden="true"></i>
-                    <span>Courbes 24h</span>
-                </span>
-            </a>
-
-            <a href="#heatmapSection" class="tp-nav-item">
-                <span class="tp-nav-item-left">
-                    <i class="fa-solid fa-table-cells" aria-hidden="true"></i>
-                    <span>Matrice Horaire</span>
-                </span>
-            </a>
-
-            <a href="#logSection" class="tp-nav-item">
-                <span class="tp-nav-item-left">
-                    <i class="fa-solid fa-list-check" aria-hidden="true"></i>
-                    <span>Journal &amp; Test</span>
-                </span>
-            </a>
-        {% endif %}
-
-        <div class="tp-nav-section-label has-top-gap">Données &amp; Système</div>
-
-        <a href="/export/csv/" class="tp-nav-item">
+        <a href="{% url 'api_list' %}" target="_blank" rel="noopener" class="tp-nav-item">
             <span class="tp-nav-item-left">
-                <i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i>
+                <i class="fa-solid fa-code"></i>
+                <span>API JSON (/api)</span>
+            </span>
+        </a>
+
+        <a href="{% url 'export_csv' %}" class="tp-nav-item">
+            <span class="tp-nav-item-left">
+                <i class="fa-solid fa-file-arrow-down"></i>
                 <span>Exporter CSV</span>
             </span>
         </a>
 
         <a href="/admin/" target="_blank" rel="noopener" class="tp-nav-item">
             <span class="tp-nav-item-left">
-                <i class="fa-solid fa-sliders" aria-hidden="true"></i>
+                <i class="fa-solid fa-sliders"></i>
                 <span>Admin Django</span>
             </span>
-            <i class="fa-solid fa-arrow-up-right-from-square" style="font-size: 0.68rem; opacity: 0.55;" aria-hidden="true"></i>
+            <i class="fa-solid fa-arrow-up-right-from-square" style="font-size: 0.65rem; opacity: 0.5;"></i>
         </a>
     </nav>
 
     <div class="tp-sidebar-footer">
-        <div class="tp-node-card">
-            <div class="tp-node-row mb-2">
-                <span id="sidebarDeviceId" class="font-mono fw-semibold text-white">{{ mqtt_device_id|default:"esp8266-001" }}</span>
-                <span id="sidebarNodeBadge" class="tp-node-status-text {% if is_delayed %}is-delayed{% else %}is-online{% endif %}">
-                    <span id="sidebarNodeDot" class="tp-status-dot {% if is_delayed %}delayed{% else %}online{% endif %}" aria-hidden="true"></span>
-                    <span id="sidebarNodeText">{% if is_delayed %}RETARD{% else %}EN LIGNE{% endif %}</span>
+        <div class="tp-node-card mb-2">
+            <div class="tp-node-row mb-1">
+                <span class="fw-semibold text-white">{{ request.user.get_full_name|default:request.user.username }}</span>
+                <span class="font-mono" style="font-size: 0.65rem; color: #93c5fd;">
+                    {% if profil %}{{ profil.role }}{% else %}ADMIN{% endif %}
                 </span>
             </div>
-            <div class="font-mono" style="font-size: 0.68rem; color: #94a3b8;">
-                ESP8266 · DHT11 · LED D1
+            <div style="font-size: 0.7rem; color: #9e9b91;">
+                {% if profil %}{{ profil.get_role_display }}{% else %}Aucun profil Operateur{% endif %}
             </div>
-            <div class="font-mono text-truncate mt-1" style="font-size: 0.66rem; color: #64748b;" title="{{ mqtt_broker|default:'broker.hivemq.com:1883' }}">
-                {{ mqtt_broker|default:"broker.hivemq.com:1883" }}
+        </div>
+
+        <div class="tp-node-card">
+            <div class="tp-node-row mb-1">
+                <span class="font-mono fw-semibold text-white">{{ mqtt_device_id|default:"esp8266-001" }}</span>
+                <span class="d-inline-flex align-items-center gap-1 font-mono" style="font-size: 0.68rem; color: {% if is_delayed %}#fca5a5{% else %}#86efac{% endif %};">
+                    <span class="tp-status-dot {% if is_delayed %}delayed{% else %}online{% endif %}"></span>
+                    {% if is_delayed %}RETARD{% else %}ACTIF{% endif %}
+                </span>
+            </div>
+            <div class="font-mono" style="font-size: 0.66rem; color: #8c897f;">
+                Cold Chain · 2°C – 8°C
             </div>
         </div>
     </div>
