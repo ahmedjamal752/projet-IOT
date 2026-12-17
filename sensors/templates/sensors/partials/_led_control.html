@@ -1,0 +1,72 @@
+<section id="ledControlPanel" class="tp-actuator-card" data-device-id="{{ mqtt_device_id }}" aria-label="Commande Actionneur LED et Diagnostic MQTT">
+    <div class="tp-actuator-head">
+        <div>
+            <div class="tp-readout-label mb-1">
+                <span>Actionneur &amp; Nœud MQTT</span>
+            </div>
+            <h2 class="tp-panel-title fs-5 mb-2">Commande LED · {{ mqtt_device_id }}</h2>
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <span id="ledStateBadge" class="tp-chip {% if led_state == 'ON' %}solid-warn{% else %}neutral{% endif %}">
+                    {% if led_state == 'ON' %}
+                        <i class="fa-solid fa-bolt" aria-hidden="true"></i> ALLUMÉE (ON)
+                    {% else %}
+                        <i class="fa-regular fa-circle" aria-hidden="true"></i> ÉTEINTE (OFF)
+                    {% endif %}
+                </span>
+                {% if led_updated_at %}
+                    <span class="font-mono" style="font-size: 0.7rem; color: var(--ink-muted);" title="Dernière mise à jour de l'état LED">
+                        MàJ {{ led_updated_at|date:"H:i:s" }}
+                    </span>
+                {% endif %}
+            </div>
+        </div>
+        <div id="ledIconWrapper" class="tp-led-lamp {% if led_state == 'ON' %}is-on{% else %}is-off{% endif %}" aria-hidden="true">
+            <i class="fa-solid fa-lightbulb"></i>
+        </div>
+    </div>
+
+    <div>
+        <div class="tp-rocker" role="group" aria-label="Interrupteur LED ON et OFF">
+            <button type="button" id="btnLedOn" data-led-cmd="ON" class="tp-rocker-btn btn-on {% if led_state == 'ON' %}is-active{% endif %}" aria-pressed="{% if led_state == 'ON' %}true{% else %}false{% endif %}">
+                <i class="fa-solid fa-power-off" aria-hidden="true"></i>
+                <span>LED ON</span>
+            </button>
+            <button type="button" id="btnLedOff" data-led-cmd="OFF" class="tp-rocker-btn btn-off {% if led_state != 'ON' %}is-active{% endif %}" aria-pressed="{% if led_state != 'ON' %}true{% else %}false{% endif %}">
+                <i class="fa-regular fa-circle-stop" aria-hidden="true"></i>
+                <span>LED OFF</span>
+            </button>
+        </div>
+        <div id="ledFeedback" class="small mt-2 fw-medium d-none" aria-live="polite"></div>
+    </div>
+
+    <!-- Hardware & MQTT Diagnostics -->
+    <div class="tp-specs-list" aria-label="Paramètres de connexion MQTT">
+        <div class="tp-spec-row">
+            <span class="tp-spec-key">Broker MQTT</span>
+            <span class="tp-spec-val-wrap">
+                <span class="tp-spec-val" title="{{ mqtt_broker }}">{{ mqtt_broker }}</span>
+                <button type="button" class="tp-copy-btn" data-copy-text="{{ mqtt_broker }}" aria-label="Copier l'adresse du broker MQTT" title="Copier">
+                    <i class="fa-regular fa-copy" aria-hidden="true"></i>
+                </button>
+            </span>
+        </div>
+        <div class="tp-spec-row">
+            <span class="tp-spec-key">Topic Capteur</span>
+            <span class="tp-spec-val-wrap">
+                <span class="tp-spec-val" title="{{ mqtt_sensor_topic }}">{{ mqtt_sensor_topic }}</span>
+                <button type="button" class="tp-copy-btn" data-copy-text="{{ mqtt_sensor_topic }}" aria-label="Copier le topic capteur DHT11" title="Copier">
+                    <i class="fa-regular fa-copy" aria-hidden="true"></i>
+                </button>
+            </span>
+        </div>
+        <div class="tp-spec-row">
+            <span class="tp-spec-key">Topic Commande</span>
+            <span class="tp-spec-val-wrap">
+                <span class="tp-spec-val" title="{{ mqtt_led_topic }}">{{ mqtt_led_topic }}</span>
+                <button type="button" class="tp-copy-btn" data-copy-text="{{ mqtt_led_topic }}" aria-label="Copier le topic commande LED" title="Copier">
+                    <i class="fa-regular fa-copy" aria-hidden="true"></i>
+                </button>
+            </span>
+        </div>
+    </div>
+</section>

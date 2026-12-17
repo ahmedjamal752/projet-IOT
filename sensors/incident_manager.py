@@ -86,7 +86,7 @@ def process_sensor_reading(dht_entry):
                 incident=active_incident,
                 auteur='Système',
                 is_system=True,
-                message=f"✅ RÉSOLUTION : Température stabilisée à {temp:.1f}°C (conforme entre {TEMP_MIN}°C et {TEMP_MAX}°C). Incident résolu."
+                message=f"RÉSOLUTION : Température stabilisée à {temp:.1f}°C (conforme entre {TEMP_MIN}°C et {TEMP_MAX}°C). Incident résolu."
             )
             # Notification de fin d'incident
             send_resolution_notification_async(temp, active_incident)

@@ -1,0 +1,41 @@
+<section id="heatmapSection" class="tp-panel mb-4" aria-label="Matrice horaire 24 heures">
+    <div class="tp-panel-head">
+        <div>
+            <h2 class="tp-panel-title">
+                <i class="fa-solid fa-table-cells" style="color: var(--signal-hum-text);" aria-hidden="true"></i>
+                <span>Matrice Thermique Horaire (24h)</span>
+            </h2>
+            <p class="tp-panel-sub">
+                Moyennes par tranche d'1 heure le <span class="font-mono fw-semibold">{{ selected_date }}</span> · cliquez un créneau pour filtrer le journal.
+            </p>
+        </div>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <span class="tp-chip ok"><i class="fa-solid fa-check" aria-hidden="true"></i> Conforme</span>
+            <span class="tp-chip alert"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Hors norme</span>
+            <span class="tp-chip neutral">Sans mesure</span>
+        </div>
+    </div>
+
+    <div class="tp-panel-body">
+        <div class="tp-heatmap-grid" role="group" aria-label="Créneaux horaires 00h à 23h">
+            {% for slot in hourly_matrix %}
+                <button
+                    type="button"
+                    class="tp-matrix-cell {{ slot.status }}"
+                    data-hour-filter="{{ slot.hour|slice:':2' }}"
+                    aria-pressed="false"
+                    title="Créneau {{ slot.hour }} — {{ slot.count }} mesure(s){% if slot.avg_temp is not None %} | Moy: {{ slot.avg_temp }}°C / {{ slot.avg_hum }}%{% endif %}"
+                >
+                    <span class="tp-matrix-hour">{{ slot.hour }}</span>
+                    {% if slot.avg_temp is not None %}
+                        <span class="tp-matrix-temp">{{ slot.avg_temp }}°</span>
+                        <span class="tp-matrix-hum">{{ slot.avg_hum }}%</span>
+                    {% else %}
+                        <span class="tp-matrix-temp opacity-50">—</span>
+                        <span class="tp-matrix-hum opacity-50">&nbsp;</span>
+                    {% endif %}
+                </button>
+            {% endfor %}
+        </div>
+    </div>
+</section>

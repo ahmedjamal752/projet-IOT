@@ -5,12 +5,15 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
 from django.db.models import Avg, Min, Max, Count
+from django.conf import settings
 from django.contrib import messages
+from django.views.decorators.http import require_http_methods
 from rest_framework.decorators import api_view
 from rest_framework.response import Response
 
-from .models import Dht11, Incident, IncidentMessage
+from .models import Dht11, Incident, IncidentMessage, LedState
 from .incident_manager import process_sensor_reading, TEMP_MIN, TEMP_MAX
+from .mqtt_client import publish_led_command, get_led_topic, get_sensor_topic
 
 
 def dashboard_view(request):
@@ -120,6 +123,10 @@ def dashboard_view(request):
     chart_temps = [round(p.temp, 1) if p.temp is not None else None for p in chart_points]
     chart_hums = [round(p.hum, 1) if p.hum is not None else None for p in chart_points]
 
+    default_device = getattr(settings, 'MQTT_DEFAULT_DEVICE_ID', 'esp8266-001')
+    led_obj, _ = LedState.objects.get_or_create(device_id=default_device)
+    mqtt_led_topic, _ = get_led_topic(default_device)
+
     context = {
         'latest_reading': latest_reading,
         'minutes_since_last': minutes_since_last,
@@ -138,6 +145,12 @@ def dashboard_view(request):
         'chart_hums_json': json.dumps(chart_hums),
         'temp_min': TEMP_MIN,
         'temp_max': TEMP_MAX,
+        'led_state': led_obj.state,
+        'led_updated_at': led_obj.updated_at,
+        'mqtt_device_id': default_device,
+        'mqtt_broker': f"{getattr(settings, 'MQTT_BROKER_HOST', 'broker.hivemq.com')}:{getattr(settings, 'MQTT_BROKER_PORT', 1883)}",
+        'mqtt_sensor_topic': get_sensor_topic(default_device),
+        'mqtt_led_topic': mqtt_led_topic,
     }
     return render(request, 'sensors/dashboard.html', context)
 
@@ -276,12 +289,70 @@ def simulate_reading(request):
     return redirect(request.META.get('HTTP_REFERER', '/'))
 
 
+@require_http_methods(["GET", "POST"])
+def control_led(request):
+    """
+    Commande la LED de la carte ESP8266 à distance via MQTT (devices/<device_id>/cmd/led).
+    GET  : retourne l'état actuel de la LED en JSON.
+    POST : publie 'ON' ou 'OFF' sur le broker Mosquitto (supporte AJAX JSON et formulaire HTML).
+    """
+    default_device = getattr(settings, 'MQTT_DEFAULT_DEVICE_ID', 'esp8266-001')
+
+    if request.method == 'GET':
+        device_id = request.GET.get('device_id', default_device)
+        led_obj, _ = LedState.objects.get_or_create(device_id=device_id)
+        topic, _ = get_led_topic(device_id)
+        return JsonResponse({
+            'ok': True,
+            'device_id': led_obj.device_id,
+            'state': led_obj.state,
+            'topic': topic,
+            'updated_at': led_obj.updated_at.isoformat() if led_obj.updated_at else None,
+        })
+
+    is_ajax = (
+        request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+        or 'application/json' in (request.content_type or '')
+        or 'application/json' in request.headers.get('Accept', '')
+    )
+
+    if 'application/json' in (request.content_type or ''):
+        try:
+            body = json.loads(request.body.decode('utf-8') or '{}')
+        except json.JSONDecodeError:
+            return JsonResponse({'ok': False, 'message': 'JSON invalide.'}, status=400)
+        state = body.get('state', '')
+        device_id = body.get('device_id', default_device)
+    else:
+        state = request.POST.get('state', '')
+        device_id = request.POST.get('device_id', default_device)
+
+    ok, msg = publish_led_command(state, device_id=device_id)
+    normalized = str(state).strip().upper()
+
+    if is_ajax:
+        return JsonResponse({
+            'ok': ok,
+            'device_id': device_id,
+            'state': normalized if ok else LedState.objects.filter(device_id=device_id).values_list('state', flat=True).first() or 'OFF',
+            'message': msg,
+        }, status=200 if ok else 502)
+
+    if ok:
+        messages.success(request, msg)
+    else:
+        messages.error(request, msg)
+    return redirect(request.META.get('HTTP_REFERER', '/dashboard/'))
+
+
 def live_dashboard_data(request):
     """
     Endpoint JSON retournant l'état temps réel pour actualisation automatique en AJAX.
     """
     latest = Dht11.objects.order_by('-id').first()
     active_incident = Incident.objects.filter(etat='ACTIF').order_by('-date_debut').first()
+    default_device = getattr(settings, 'MQTT_DEFAULT_DEVICE_ID', 'esp8266-001')
+    led_obj = LedState.objects.filter(device_id=default_device).first()
 
     now = timezone.now()
     minutes_since = None
@@ -293,12 +364,14 @@ def live_dashboard_data(request):
         is_delayed = minutes_since > 20
 
     data = {
+        'device_id': latest.device_id if latest else default_device,
         'temp': latest.temp if latest else None,
         'hum': latest.hum if latest else None,
         'dt': latest.dt.isoformat() if latest and latest.dt else None,
         'minutes_since': minutes_since,
         'is_delayed': is_delayed,
         'is_normal': (latest and latest.temp is not None and TEMP_MIN <= latest.temp <= TEMP_MAX),
+        'led_state': led_obj.state if led_obj else 'OFF',
         'active_incident': {
             'id': active_incident.id,
             'compteur_alertes': active_incident.compteur_alertes,

@@ -120,7 +120,21 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.1/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'
 
+
+# ==========================================
+# CONFIGURATION MQTT (HiveMQ / Mosquitto + ESP8266)
+# ==========================================
+MQTT_BROKER_HOST = os.getenv('MQTT_BROKER_HOST', 'broker.hivemq.com')
+MQTT_BROKER_PORT = int(os.getenv('MQTT_BROKER_PORT', 1883))
+MQTT_KEEPALIVE = int(os.getenv('MQTT_KEEPALIVE', 60))
+MQTT_DEFAULT_DEVICE_ID = os.getenv('MQTT_DEFAULT_DEVICE_ID', 'esp8266-001')
+MQTT_TOPIC_PREFIX = os.getenv('MQTT_TOPIC_PREFIX', 'ahmed972').strip('/')
+_MQTT_PRE = f"{MQTT_TOPIC_PREFIX}/" if MQTT_TOPIC_PREFIX else ""
+MQTT_SENSOR_TOPIC = os.getenv('MQTT_SENSOR_TOPIC', f"{_MQTT_PRE}sensors/+/dht11")
+MQTT_LED_CMD_TOPIC = os.getenv('MQTT_LED_CMD_TOPIC', f"{_MQTT_PRE}devices/{MQTT_DEFAULT_DEVICE_ID}/cmd/led")
+MQTT_LED_STATE_TOPIC = os.getenv('MQTT_LED_STATE_TOPIC', f"{_MQTT_PRE}devices/+/state/led")
 
 # ==========================================
 # CONFIGURATION DES ALERTES IOT (Ahmed)

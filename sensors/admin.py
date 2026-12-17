@@ -1,12 +1,18 @@
 from django.contrib import admin
-from .models import Dht11, Incident, IncidentMessage
+from .models import Dht11, Incident, IncidentMessage, LedState
 
 
 @admin.register(Dht11)
 class Dht11Admin(admin.ModelAdmin):
-    list_display = ('id', 'temp', 'hum', 'dt')
-    list_filter = ('dt',)
+    list_display = ('id', 'device_id', 'temp', 'hum', 'dt')
+    list_filter = ('device_id', 'dt')
     ordering = ('-dt',)
+
+
+@admin.register(LedState)
+class LedStateAdmin(admin.ModelAdmin):
+    list_display = ('device_id', 'state', 'updated_at')
+    list_filter = ('state',)
 
 
 class IncidentMessageInline(admin.TabularInline):
