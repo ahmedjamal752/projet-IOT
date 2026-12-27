@@ -1,202 +1,143 @@
 {% extends "sensors/base.html" %}
 
-{% block title %}Incidents Cold Chain — ThermoPulse IoT{% endblock %}
-{% block topbar_title %}Incidents Cold Chain &amp; Acquittements{% endblock %}
+{% block title %}Incidents — ColdChain{% endblock %}
+{% block topbar_title %}Incidents &amp; acquittements{% endblock %}
 
 {% block content %}
-<!-- 1. EN-TÊTE -->
-<div class="tp-page-head">
+<div class="cc-page-head">
     <div>
-        <div class="tp-eyebrow">
-            Opérateur : {{ request.user.get_full_name|default:request.user.username }} · {{ profil.get_role_display }} (ACK{{ role_num }})
-        </div>
-        <h1 class="tp-h1">Incidents Cold Chain &amp; Acquittements</h1>
-        <p class="tp-lead">
-            Plage normale inclusive <span class="font-mono">({{ temp_min }}°C – {{ temp_max }}°C)</span>. Les acquittements par rôle sont indépendants de la clôture et non modifiables après validation.
+        <h1 class="cc-h1">Incidents Cold Chain</h1>
+        <p class="cc-subtitle">
+            Connecté en tant que <strong>{{ profil.get_role_display }}</strong> (<span class="mono">{{ profil.role }} · ACK{{ role_num }}</span>) · Plage conforme <span class="mono">{{ temp_min }} °C – {{ temp_max }} °C</span>
         </p>
     </div>
-    <div>
-        <a href="{% url 'dashboard' %}" class="tp-btn tp-btn-outline tp-btn-sm">
-            <i class="fa-solid fa-arrow-left"></i>
-            <span>Retour au tableau de bord</span>
-        </a>
+    <div class="cc-actions">
+        <a href="{% url 'team_chat' %}" class="cc-btn cc-btn-primary cc-btn-sm">Chat Équipe</a>
+        <button type="button" class="cc-btn cc-btn-sm" onclick="window.print()" title="Imprimer le registre des incidents">
+            Imprimer
+        </button>
+        <a href="{% url 'dashboard' %}" class="cc-btn cc-btn-sm">Retour au tableau de bord</a>
     </div>
 </div>
 
-<!-- 2. INDICATEURS MISSION 4 (OUVERTS / CLÔTURÉS) -->
-<div class="tp-stat-strip">
-    <div class="tp-stat-cell {% if open_incidents_count > 0 %}is-incident{% endif %}">
-        <span class="tp-stat-label">Incidents Ouverts</span>
-        <span class="tp-stat-value" style="color: {% if open_incidents_count > 0 %}var(--signal-alert){% else %}var(--signal-ok){% endif %};">
+<!-- Bandeau récapitulatif unifié (Mission 4 : ouverts / clôturés) -->
+<section class="cc-surface cc-summary-bar" aria-label="Compteurs d'incidents">
+    <div class="cc-summary-cell {% if open_incidents_count > 0 %}is-alert{% endif %}">
+        <span class="cc-mini-label">Incidents ouverts</span>
+        <span class="cc-mini-val" style="font-size: 22px; color: {% if open_incidents_count > 0 %}var(--cc-err){% else %}var(--cc-ok){% endif %};">
             {{ open_incidents_count }}
         </span>
-        <span class="tp-stat-note">En cours de traitement</span>
     </div>
-
-    <div class="tp-stat-cell">
-        <span class="tp-stat-label">Incidents Clôturés</span>
-        <span class="tp-stat-value" style="color: var(--signal-ok);">{{ closed_incidents_count }}</span>
-        <span class="tp-stat-note">Température revenue dans 2–8°C</span>
+    <div class="cc-summary-cell">
+        <span class="cc-mini-label">Incidents clôturés</span>
+        <span class="cc-mini-val" style="font-size: 22px; color: var(--cc-ok);">{{ closed_incidents_count }}</span>
     </div>
-
-    <div class="tp-stat-cell">
-        <span class="tp-stat-label">Total Incidents</span>
-        <span class="tp-stat-value">{{ incidents|length }}</span>
-        <span class="tp-stat-note">Historique complet SQLite</span>
+    <div class="cc-summary-cell">
+        <span class="cc-mini-label">Total enregistré</span>
+        <span class="cc-mini-val" style="font-size: 22px;">{{ incidents|length }}</span>
     </div>
-
-    <div class="tp-stat-cell">
-        <span class="tp-stat-label">Votre Rôle Actif</span>
-        <span class="tp-stat-value" style="font-size: 1rem;">{{ profil.get_role_display }}</span>
-        <span class="tp-stat-note font-mono">Niveau ACK{{ role_num }} ({{ profil.role }})</span>
+    <div class="cc-summary-cell">
+        <span class="cc-mini-label">Rôle opérateur actif</span>
+        <span class="fw-semibold" style="font-size: 14.5px; color: var(--cc-ink);">{{ profil.get_role_display }}</span>
+        <span class="mono" style="font-size: 11.5px; color: var(--cc-ink-3);">Niveau ACK{{ role_num }}</span>
     </div>
-</div>
+</section>
 
-<!-- 3. RÔLES D'ACQUITTEMENT -->
-<div class="tp-ladder">
-    <div class="tp-step-card">
-        <span class="tp-step-num n1">01</span>
+<!-- Tableau des incidents (Missions 1 & 2 + Confirmation éthique sur ACK irréversible) -->
+<section class="cc-surface mb-4" aria-label="Registre des incidents">
+    <div class="cc-panel-head">
         <div>
-            <div class="fw-bold">TECH · Technical Fridge Manager</div>
-            <div class="small text-muted">Acquitte <span class="font-mono">ACK1</span> &amp; <span class="font-mono">message1</span>.</div>
+            <h2 class="cc-panel-title">Registre des incidents</h2>
+            <p class="cc-panel-sub">Les acquittements par rôle sont indépendants de la clôture et définitifs après validation.</p>
         </div>
-    </div>
-    <div class="tp-step-card">
-        <span class="tp-step-num n2">02</span>
-        <div>
-            <div class="fw-bold">MANAGER · Fridge Manager</div>
-            <div class="small text-muted">Acquitte <span class="font-mono">ACK2</span> &amp; <span class="font-mono">message2</span>.</div>
-        </div>
-    </div>
-    <div class="tp-step-card">
-        <span class="tp-step-num n3">03</span>
-        <div>
-            <div class="fw-bold">CEO · Direction</div>
-            <div class="small text-muted">Acquitte <span class="font-mono">ACK3</span> &amp; <span class="font-mono">message3</span>.</div>
-        </div>
-    </div>
-</div>
-
-<!-- 4. TABLEAU DES INCIDENTS (MISSIONS 1 & 2) -->
-<section class="tp-panel mb-4" aria-label="Tableau des incidents">
-    <div class="tp-panel-head">
-        <div>
-            <h2 class="tp-panel-title">Registre des Incidents &amp; Acquittements</h2>
-            <p class="tp-panel-sub">
-                Badges d'état (<span class="text-danger fw-semibold">En cours</span> / <span class="text-success fw-semibold">Clôturé</span>) et statut des trois ACK (<span class="font-mono">Oui / Non</span>).
-            </p>
-        </div>
-
-        <div class="tp-segmented" data-filter-target="#incidentsTable" role="group" aria-label="Filtrer par état">
-            <button type="button" class="tp-seg-btn active" data-filter="all">Tous</button>
-            <button type="button" class="tp-seg-btn" data-filter="EN_COURS">En cours</button>
-            <button type="button" class="tp-seg-btn" data-filter="CLOTURE">Clôturés</button>
+        <div class="cc-seg" data-filter-target="#incidentsTable" role="group" aria-label="Filtrer les incidents">
+            <button type="button" class="cc-seg-btn active" data-filter="all">Tous</button>
+            <button type="button" class="cc-seg-btn" data-filter="EN_COURS">En cours</button>
+            <button type="button" class="cc-seg-btn" data-filter="CLOTURE">Clôturés</button>
         </div>
     </div>
 
-    <div class="table-responsive">
-        <table id="incidentsTable" class="tp-table">
+    <div class="cc-table-wrap">
+        <table id="incidentsTable" class="cc-table">
             <thead>
                 <tr>
-                    <th>#ID</th>
+                    <th>ID</th>
                     <th>Début / Fin</th>
                     <th>Durée</th>
                     <th>Min / Max</th>
                     <th>État</th>
                     <th>ACK1 (TECH)</th>
-                    <th>ACK2 (MGR)</th>
+                    <th>ACK2 (MANAGER)</th>
                     <th>ACK3 (CEO)</th>
-                    <th>Acquitter (Votre rôle)</th>
-                    <th class="text-end">Fil</th>
+                    <th>Acquitter</th>
+                    <th>Chat Équipe</th>
                 </tr>
             </thead>
             <tbody>
                 {% for i in incidents %}
-                    <tr data-status="{% if i.en_cours %}EN_COURS{% else %}CLOTURE{% endif %}" class="{% if i.en_cours %}is-active-row{% endif %}">
-                        <td class="font-mono fw-semibold">#{{ i.id }}</td>
-                        <td class="font-mono small">
+                    <tr data-status="{% if i.en_cours %}EN_COURS{% else %}CLOTURE{% endif %}" class="{% if i.en_cours %}is-open{% endif %}">
+                        <td class="mono fw-semibold">#{{ i.id }}</td>
+                        <td class="mono" style="font-size: 12px;">
                             <div>{{ i.debut|date:"d/m/Y H:i:s" }}</div>
-                            <div class="text-muted">
-                                {% if i.fin %}{{ i.fin|date:"d/m/Y H:i:s" }}{% else %}En cours{% endif %}
-                            </div>
+                            <div style="color: var(--cc-ink-3);">{% if i.fin %}{{ i.fin|date:"d/m/Y H:i:s" }}{% else %}En cours{% endif %}</div>
                         </td>
-                        <td class="font-mono small">
-                            {% if i.duree is not None %}
-                                {{ i.duree_str }}
-                            {% else %}
-                                <span class="text-muted">Non terminée</span>
-                            {% endif %}
+                        <td class="mono" style="font-size: 12.5px;">
+                            {% if i.duree is not None %}{{ i.duree_str }}{% else %}<span style="color: var(--cc-ink-3);">Non terminée</span>{% endif %}
                         </td>
-                        <td class="font-mono small">
-                            <span style="color: var(--signal-hum);">{{ i.temperature_min|floatformat:1 }}°C</span>
+                        <td class="mono" style="font-size: 12.5px;">
+                            <span style="color: var(--cc-info);">{{ i.temperature_min|floatformat:1 }}°</span>
                             /
-                            <span style="color: var(--signal-alert); font-weight: 600;">{{ i.temperature_max|floatformat:1 }}°C</span>
+                            <span style="color: var(--cc-err); font-weight: 600;">{{ i.temperature_max|floatformat:1 }}°</span>
                         </td>
                         <td>
                             {% if i.en_cours %}
-                                <span class="tp-chip solid-alert">En cours</span>
+                                <span class="cc-badge solid-err">En cours</span>
                             {% else %}
-                                <span class="tp-chip solid-ok">Clôturé</span>
+                                <span class="cc-badge solid-ok">Clôturé</span>
                             {% endif %}
+                            <div class="mono mt-1" style="font-size: 11px; color: var(--cc-ink-3);">ACK {{ i.ack_count }}/3</div>
                         </td>
                         <td>
-                            <span class="tp-chip {% if i.ack1 %}ok{% else %}neutral{% endif %}">
-                                {{ i.ack1|yesno:"Oui,Non" }}
-                            </span>
-                            {% if i.message1 %}
-                                <div class="small text-muted mt-1" style="max-width: 140px;">{{ i.message1 }}</div>
-                            {% endif %}
+                            <span class="cc-badge {% if i.ack1 %}ok{% else %}neutral{% endif %}">{{ i.ack1|yesno:"Oui,Non" }}</span>
+                            {% if i.message1 %}<div style="font-size: 11.5px; color: var(--cc-ink-3); max-width: 140px; margin-top: 4px;">{{ i.message1 }}</div>{% endif %}
                         </td>
                         <td>
-                            <span class="tp-chip {% if i.ack2 %}ok{% else %}neutral{% endif %}">
-                                {{ i.ack2|yesno:"Oui,Non" }}
-                            </span>
-                            {% if i.message2 %}
-                                <div class="small text-muted mt-1" style="max-width: 140px;">{{ i.message2 }}</div>
-                            {% endif %}
+                            <span class="cc-badge {% if i.ack2 %}ok{% else %}neutral{% endif %}">{{ i.ack2|yesno:"Oui,Non" }}</span>
+                            {% if i.message2 %}<div style="font-size: 11.5px; color: var(--cc-ink-3); max-width: 140px; margin-top: 4px;">{{ i.message2 }}</div>{% endif %}
                         </td>
                         <td>
-                            <span class="tp-chip {% if i.ack3 %}ok{% else %}neutral{% endif %}">
-                                {{ i.ack3|yesno:"Oui,Non" }}
-                            </span>
-                            {% if i.message3 %}
-                                <div class="small text-muted mt-1" style="max-width: 140px;">{{ i.message3 }}</div>
-                            {% endif %}
+                            <span class="cc-badge {% if i.ack3 %}ok{% else %}neutral{% endif %}">{{ i.ack3|yesno:"Oui,Non" }}</span>
+                            {% if i.message3 %}<div style="font-size: 11.5px; color: var(--cc-ink-3); max-width: 140px; margin-top: 4px;">{{ i.message3 }}</div>{% endif %}
                         </td>
-                        <td style="min-width: 240px;">
+                        <td style="min-width: 230px;">
                             {% if not i.user_has_acked %}
-                                <form method="post" action="{% url 'ack' i.pk %}" class="d-flex flex-column gap-1" data-loading-form>
+                                <form method="post" action="{% url 'ack' i.pk %}" class="d-flex flex-column gap-2"
+                                      data-confirm-title="Confirmer l'acquittement ACK{{ role_num }}"
+                                      data-confirm-message="Vous allez acquitter l'incident #{{ i.id }} en tant que {{ profil.get_role_display }}. Une fois validé, votre message ne pourra plus être modifié."
+                                      data-confirm-action="Confirmer l'acquittement">
                                     {% csrf_token %}
-                                    <textarea name="message" rows="2" class="tp-input w-100" style="font-size: 0.78rem; padding: 0.35rem 0.55rem;" placeholder="Message d'acquittement ({{ profil.role }})..." required></textarea>
-                                    <button type="submit" class="tp-btn tp-btn-dark tp-btn-sm">
-                                        <i class="fa-solid fa-check"></i>
-                                        <span>Acquitter (ACK{{ role_num }})</span>
-                                    </button>
+                                    <textarea name="message" rows="2" class="cc-input" style="font-size: 12.5px;" placeholder="Mesure prise ou observation ({{ profil.role }})..." required></textarea>
+                                    <button type="submit" class="cc-btn cc-btn-primary cc-btn-sm">Acquitter (ACK{{ role_num }})</button>
                                 </form>
                             {% else %}
-                                <div class="tp-chip ok">
-                                    <i class="fa-solid fa-lock"></i> Acquitté (ACK{{ role_num }})
-                                </div>
+                                <span class="cc-badge ok">Acquitté (ACK{{ role_num }})</span>
                                 {% if i.user_ack_message %}
-                                    <div class="small text-muted mt-1">{{ i.user_ack_message }}</div>
+                                    <div style="font-size: 11.5px; color: var(--cc-ink-3); margin-top: 4px;">{{ i.user_ack_message }}</div>
                                 {% endif %}
                             {% endif %}
                         </td>
-                        <td class="text-end">
-                            <button type="button" class="tp-btn tp-btn-outline tp-btn-sm" data-bs-toggle="modal" data-bs-target="#chatModal{{ i.id }}">
-                                <i class="fa-regular fa-comments"></i>
-                                <span>{{ i.messages.count }}</span>
-                            </button>
+                        <td>
+                            <a href="{% url 'team_chat' %}?incident={{ i.id }}" class="cc-btn cc-btn-sm" title="Ouvrir le canal Teams pour l'incident #{{ i.id }}">
+                                <svg class="cc-icon cc-icon-sm" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+                                <span class="mono">{{ i.messages.count }}</span>
+                            </a>
                         </td>
                     </tr>
                 {% empty %}
                     <tr>
-                        <td colspan="10">
-                            <div class="tp-empty">
-                                <i class="fa-solid fa-circle-check fs-4 d-block mb-2" style="color: var(--signal-ok);"></i>
-                                <div class="fw-semibold text-dark">Aucun incident enregistré</div>
-                                <div class="small mt-1">Toutes les mesures sont conformes à la plage 2°C – 8°C.</div>
-                            </div>
+                        <td colspan="10" class="text-center py-5" style="color: var(--cc-ink-3);">
+                            <div class="fw-medium mb-1" style="color: var(--cc-ink);">Aucun incident enregistré</div>
+                            <div class="small">Toutes les mesures reçues sont conformes à la plage 2 °C – 8 °C.</div>
                         </td>
                     </tr>
                 {% endfor %}
@@ -204,74 +145,4 @@
         </table>
     </div>
 </section>
-
-<!-- 5. MODALS CHATGROUP (Placés proprement hors de la table) -->
-{% for inc in incidents %}
-<div class="modal fade" id="chatModal{{ inc.id }}" tabindex="-1" aria-labelledby="chatModalLabel{{ inc.id }}" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-scrollable modal-dialog-centered">
-        <div class="modal-content tp-modal-box">
-            <div class="modal-header tp-modal-head">
-                <div class="d-flex align-items-center gap-2 flex-wrap">
-                    <h2 class="modal-title h6 mb-0 fw-bold font-display" id="chatModalLabel{{ inc.id }}">
-                        Chatgroup · Incident #{{ inc.id }}
-                    </h2>
-                    <span class="tp-chip {% if inc.en_cours %}solid-alert{% else %}solid-ok{% endif %}">
-                        {% if inc.en_cours %}En cours{% else %}Clôturé{% endif %}
-                    </span>
-                </div>
-                <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Fermer"></button>
-            </div>
-
-            <div class="modal-body p-4">
-                <div class="d-flex flex-wrap gap-3 mb-3 pb-3 border-bottom small text-secondary font-mono">
-                    <span>Début : <strong class="text-dark">{{ inc.debut|date:"d/m/Y H:i:s" }}</strong></span>
-                    <span>Min : <strong style="color: var(--signal-hum);">{{ inc.temperature_min|floatformat:1 }}°C</strong></span>
-                    <span>Max : <strong style="color: var(--signal-alert);">{{ inc.temperature_max|floatformat:1 }}°C</strong></span>
-                    <span>ACK : <strong class="text-dark">{{ inc.ack1|yesno:"Oui,Non" }} / {{ inc.ack2|yesno:"Oui,Non" }} / {{ inc.ack3|yesno:"Oui,Non" }}</strong></span>
-                </div>
-
-                <div class="tp-thread mb-4">
-                    {% for msg in inc.messages.all %}
-                        {% if msg.is_system %}
-                            <div class="tp-msg system">
-                                <div class="d-flex justify-content-between align-items-center mb-1 gap-2">
-                                    <strong class="small">{{ msg.auteur|default:"Système" }}</strong>
-                                    <span class="font-mono small opacity-75">{{ msg.date_envoi|date:"H:i:s" }}</span>
-                                </div>
-                                <div>{{ msg.message }}</div>
-                            </div>
-                        {% else %}
-                            <div class="tp-msg {% if 'Opérateur 2' in msg.auteur %}op2{% elif 'Opérateur 3' in msg.auteur %}op3{% else %}op1{% endif %}">
-                                <div class="d-flex justify-content-between align-items-center mb-1 gap-2">
-                                    <strong class="small">{{ msg.auteur }}</strong>
-                                    <span class="font-mono small opacity-75">{{ msg.date_envoi|date:"d/m/Y H:i:s" }}</span>
-                                </div>
-                                <div>{{ msg.message }}</div>
-                            </div>
-                        {% endif %}
-                    {% empty %}
-                        <div class="tp-empty py-3">
-                            <div class="small">Aucun message pour cet incident.</div>
-                        </div>
-                    {% endfor %}
-                </div>
-
-                <form method="POST" action="{% url 'add_incident_comment' inc.id %}" data-loading-form>
-                    {% csrf_token %}
-                    <label for="msgInput{{ inc.id }}" class="tp-label">
-                        Ajouter un commentaire en tant que <strong>{{ profil.get_role_display }}</strong>
-                    </label>
-                    <div class="d-flex gap-2">
-                        <input id="msgInput{{ inc.id }}" type="text" name="message" class="tp-input flex-grow-1" placeholder="Ex: Vérification compresseur effectuée..." required>
-                        <button type="submit" class="tp-btn tp-btn-dark flex-shrink-0">
-                            <i class="fa-solid fa-paper-plane"></i>
-                            <span>Envoyer</span>
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    </div>
-</div>
-{% endfor %}
 {% endblock %}

@@ -1,40 +1,30 @@
-<section id="heatmapSection" class="tp-panel mb-4" aria-label="Matrice horaire 24 heures">
-    <div class="tp-panel-head">
+<section class="cc-surface mb-4" aria-label="Moyennes horaires 24 heures">
+    <div class="cc-panel-head">
         <div>
-            <h2 class="tp-panel-title">
-                <i class="fa-solid fa-table-cells" style="color: var(--signal-hum-text);" aria-hidden="true"></i>
-                <span>Matrice Thermique Horaire (24h)</span>
-            </h2>
-            <p class="tp-panel-sub">
-                Moyennes par tranche d'1 heure le <span class="font-mono fw-semibold">{{ selected_date }}</span> · cliquez un créneau pour filtrer le journal.
+            <h2 class="cc-panel-title">Moyennes horaires (24 h)</h2>
+            <p class="cc-panel-sub">
+                Journée du <span class="mono">{{ selected_date }}</span> · plage conforme <span class="mono">{{ temp_min }} °C – {{ temp_max }} °C</span>
             </p>
         </div>
-        <div class="d-flex align-items-center gap-2 flex-wrap">
-            <span class="tp-chip ok"><i class="fa-solid fa-check" aria-hidden="true"></i> Conforme</span>
-            <span class="tp-chip alert"><i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Hors norme</span>
-            <span class="tp-chip neutral">Sans mesure</span>
+        <div class="d-flex align-items-center gap-2">
+            <span class="cc-badge ok">Conforme</span>
+            <span class="cc-badge err">Hors plage</span>
+            <span class="cc-badge neutral">Sans donnée</span>
         </div>
     </div>
-
-    <div class="tp-panel-body">
-        <div class="tp-heatmap-grid" role="group" aria-label="Créneaux horaires 00h à 23h">
+    <div class="cc-panel-body">
+        <div class="cc-heatmap">
             {% for slot in hourly_matrix %}
-                <button
-                    type="button"
-                    class="tp-matrix-cell {{ slot.status }}"
-                    data-hour-filter="{{ slot.hour|slice:':2' }}"
-                    aria-pressed="false"
-                    title="Créneau {{ slot.hour }} — {{ slot.count }} mesure(s){% if slot.avg_temp is not None %} | Moy: {{ slot.avg_temp }}°C / {{ slot.avg_hum }}%{% endif %}"
-                >
-                    <span class="tp-matrix-hour">{{ slot.hour }}</span>
+                <div class="cc-heat-cell {{ slot.status }}" title="{{ slot.hour }} — {{ slot.count }} mesure(s){% if slot.avg_temp is not None %} ({{ slot.avg_temp }} °C / {{ slot.avg_hum }} %){% endif %}">
+                    <div class="cc-heat-h">{{ slot.hour }}</div>
                     {% if slot.avg_temp is not None %}
-                        <span class="tp-matrix-temp">{{ slot.avg_temp }}°</span>
-                        <span class="tp-matrix-hum">{{ slot.avg_hum }}%</span>
+                        <div class="cc-heat-t">{{ slot.avg_temp }}°</div>
+                        <div class="cc-heat-u">{{ slot.avg_hum }}%</div>
                     {% else %}
-                        <span class="tp-matrix-temp opacity-50">—</span>
-                        <span class="tp-matrix-hum opacity-50">&nbsp;</span>
+                        <div class="cc-heat-t">—</div>
+                        <div class="cc-heat-u">&nbsp;</div>
                     {% endif %}
-                </button>
+                </div>
             {% endfor %}
         </div>
     </div>

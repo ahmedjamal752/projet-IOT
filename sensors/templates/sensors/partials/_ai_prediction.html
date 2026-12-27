@@ -1,0 +1,106 @@
+<section id="aiPredictionPanel" class="cc-surface cc-ai-panel mb-4" aria-label="Prédiction IA de température à +15 minutes">
+    <div class="cc-panel-head">
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <span class="cc-ai-icon" aria-hidden="true">
+                <svg class="cc-icon cc-icon-sm" viewBox="0 0 24 24"><polyline points="22 7 13.5 15.5 8.5 10.5 2 17"/><polyline points="16 7 22 7 22 13"/></svg>
+            </span>
+            <div>
+                <h2 class="cc-panel-title">Prédiction IA de température (+15 min)</h2>
+                <p class="cc-panel-sub">
+                    Modèle Random Forest entraîné (TP Cold Chain · 5 variables DHT11)
+                    {% if ai_prediction.available %} · horizon <span id="aiHorizonTime" class="mono">{{ ai_prediction.horizon_time }}</span>{% endif %}
+                </p>
+            </div>
+        </div>
+
+        {% if ai_prediction.available %}
+            <span id="aiPredBadge" class="cc-badge {% if ai_prediction.status_code == 'incident' %}err{% elif ai_prediction.status_code == 'preventive' %}warn{% else %}ok{% endif %}">
+                {{ ai_prediction.status_label }}
+            </span>
+        {% else %}
+            <span class="cc-badge neutral">En attente d'historique</span>
+        {% endif %}
+    </div>
+
+    {% if ai_prediction.available %}
+        <div class="cc-ai-grid">
+            <!-- 1. Prévision principale à +15 min -->
+            <div class="cc-ai-col cc-ai-main">
+                <div class="cc-mini-label mb-1">Température prévue dans 15 min</div>
+                <div class="d-flex align-items-baseline gap-3 flex-wrap">
+                    <div>
+                        <span id="aiPredTemp" class="cc-ai-temp mono {% if ai_prediction.status_code == 'incident' %}is-err{% elif ai_prediction.status_code == 'preventive' %}is-warn{% else %}is-ok{% endif %}">
+                            {{ ai_prediction.predicted_temp|floatformat:1 }}
+                        </span>
+                        <span class="mono" style="font-size: 16px; color: var(--cc-ink-3);">°C</span>
+                    </div>
+                    <span id="aiPredDelta" class="cc-badge {% if ai_prediction.trend_code == 'up' %}warn{% elif ai_prediction.trend_code == 'down' %}info{% else %}neutral{% endif %} mono">
+                        {{ ai_prediction.delta_str }} · {{ ai_prediction.trend_label }}
+                    </span>
+                </div>
+                <p id="aiPredDetail" class="mt-2 mb-0" style="font-size: 12.5px; color: var(--cc-ink-2); line-height: 1.45;">
+                    {{ ai_prediction.status_detail }}
+                </p>
+            </div>
+
+            <!-- 2. Vecteur d'entrée utilisé par le modèle -->
+            <div class="cc-ai-col">
+                <div class="cc-mini-label mb-2">Variables d'entrée (historique capteur)</div>
+                <div class="cc-ai-features">
+                    <div class="cc-ai-feat">
+                        <span>Actuelle</span>
+                        <strong id="aiFeatT0" class="mono">{{ ai_prediction.features.t0|floatformat:1 }} °C</strong>
+                    </div>
+                    <div class="cc-ai-feat">
+                        <span>Humidité</span>
+                        <strong id="aiFeatHum" class="mono">{{ ai_prediction.features.hum|floatformat:1 }} %</strong>
+                    </div>
+                    <div class="cc-ai-feat">
+                        <span>T −5 min</span>
+                        <strong id="aiFeatT5" class="mono">{{ ai_prediction.features.t5|floatformat:1 }} °C</strong>
+                    </div>
+                    <div class="cc-ai-feat">
+                        <span>T −10 min</span>
+                        <strong id="aiFeatT10" class="mono">{{ ai_prediction.features.t10|floatformat:1 }} °C</strong>
+                    </div>
+                    <div class="cc-ai-feat">
+                        <span>T −15 min</span>
+                        <strong id="aiFeatT15" class="mono">{{ ai_prediction.features.t15|floatformat:1 }} °C</strong>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 3. Métriques & Comparaison Modèles -->
+            <div class="cc-ai-col">
+                <div class="cc-mini-label mb-2">Performance &amp; Comparatif (MAE test)</div>
+                <div class="cc-ai-metrics">
+                    <div class="cc-ai-metric-row">
+                        <span>Random Forest ({{ ai_prediction.n_trees }} arbres)</span>
+                        <span class="mono fw-semibold" style="color: var(--cc-accent);">
+                            MAE {{ ai_prediction.metrics.mae_random_forest }} °C · <span id="aiPredRf">{{ ai_prediction.pred_rf|floatformat:1 }} °C</span>
+                        </span>
+                    </div>
+                    <div class="cc-ai-metric-row">
+                        <span>Régression Linéaire</span>
+                        <span class="mono" style="color: var(--cc-ink-2);">
+                            MAE {{ ai_prediction.metrics.mae_linear_regression }} °C · <span id="aiPredLr">{{ ai_prediction.pred_lr|floatformat:1 }} °C</span>
+                        </span>
+                    </div>
+                    <div class="cc-ai-metric-row">
+                        <span>Référence naïve</span>
+                        <span class="mono" style="color: var(--cc-ink-3);">MAE {{ ai_prediction.metrics.mae_reference }} °C</span>
+                    </div>
+                </div>
+                <div class="mt-2" style="font-size: 11px; color: var(--cc-ink-3);">
+                    La prédiction anticipe un risque ; les alertes sur mesures réelles restent prioritaires.
+                </div>
+            </div>
+        </div>
+    {% else %}
+        <div class="cc-panel-body">
+            <div style="font-size: 13px; color: var(--cc-ink-3);">
+                {{ ai_prediction.reason|default:"Au moins 4 mesures sont requises pour activer la prédiction IA à +15 minutes." }}
+            </div>
+        </div>
+    {% endif %}
+</section>

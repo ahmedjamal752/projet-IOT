@@ -1,5 +1,5 @@
 from django.contrib import admin
-from .models import Dht11, Incident, IncidentMessage, LedState, Operateur
+from .models import Dht11, Incident, IncidentMessage, Operateur
 
 
 @admin.register(Dht11)
@@ -13,12 +13,6 @@ class Dht11Admin(admin.ModelAdmin):
 class OperateurAdmin(admin.ModelAdmin):
     list_display = ('user', 'role', 'telephone', 'chat_id_telegram')
     list_filter = ('role',)
-
-
-@admin.register(LedState)
-class LedStateAdmin(admin.ModelAdmin):
-    list_display = ('device_id', 'state', 'updated_at')
-    list_filter = ('state',)
 
 
 class IncidentMessageInline(admin.TabularInline):

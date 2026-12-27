@@ -4,90 +4,105 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{% block title %}ThermoPulse — Cold Chain IoT &amp; MQTT{% endblock %}</title>
-
-    <!-- Editorial & Telemetry Typography: Space Grotesk, DM Sans, IBM Plex Mono -->
+    <title>{% block title %}ColdChain — Supervision Température{% endblock %}</title>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..700;1,9..40,400&family=IBM+Plex+Mono:wght@400;500;600&family=Space+Grotesk:wght@600;700&display=swap" rel="stylesheet">
-
-    <!-- Bootstrap 5.3 Grid/Modals & FontAwesome Icons -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
-    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" rel="stylesheet">
-
-    <!-- Swiss Industrial Design System -->
-    <link href="{% static 'sensors/css/design-system.css' %}?v=2" rel="stylesheet">
+    <script>
+        (function () {
+            try {
+                var saved = localStorage.getItem('cc-theme');
+                var theme = saved || (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+                document.documentElement.setAttribute('data-theme', theme);
+            } catch (_) {}
+        })();
+    </script>
+    <link href="{% static 'sensors/css/design-system.css' %}?v=8" rel="stylesheet">
     {% block extra_head %}{% endblock %}
 </head>
 <body>
-    <div class="tp-shell">
-        <!-- Fixed Architectural Sidebar -->
+    <div class="cc-shell">
         {% include "sensors/partials/_navbar.html" %}
 
-        <!-- Right Fluid Workspace -->
-        <div class="tp-workspace">
-            <!-- Sticky Utility Topbar -->
-            <header class="tp-topbar">
-                <div class="tp-topbar-left">
-                    <button type="button" id="tpMenuToggle" class="tp-menu-toggle" aria-label="Ouvrir le menu">
-                        <i class="fa-solid fa-bars"></i>
+        <div class="cc-workspace">
+            <!-- Quiet Sticky Top Context Bar -->
+            <header class="cc-topbar">
+                <div class="cc-topbar-left">
+                    <button type="button" id="ccMenuBtn" class="cc-menu-btn" aria-label="Ouvrir le menu de navigation">
+                        <svg class="cc-icon" viewBox="0 0 24 24" aria-hidden="true"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/></svg>
                     </button>
-                    <span class="tp-breadcrumb-title">{% block topbar_title %}Supervision Cold Chain{% endblock %}</span>
+                    <span class="cc-crumb">{% block topbar_title %}Tableau de bord{% endblock %}</span>
                 </div>
 
-                <div class="tp-topbar-meta">
-                    {% if request.user.is_authenticated %}
-                        <span class="tp-chip neutral d-none d-md-inline-flex">
-                            <i class="fa-regular fa-user"></i>
-                            <span>Bonjour <strong>{{ request.user.first_name|default:request.user.username }}</strong></span>
-                            {% if profil %}
-                                <span class="font-mono text-muted">· {{ profil.get_role_display }}</span>
-                            {% endif %}
-                        </span>
+                <div class="cc-topbar-right">
+                    <button type="button" id="ccThemeToggle" data-theme-toggle class="cc-btn cc-btn-sm cc-theme-btn" aria-label="Changer le thème clair ou sombre" aria-pressed="false" title="Passer en mode sombre">
+                        <svg class="cc-icon cc-icon-sm cc-icon-moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>
+                        <svg class="cc-icon cc-icon-sm cc-icon-sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="5"/><line x1="12" y1="1" x2="12" y2="3"/><line x1="12" y1="21" x2="12" y2="23"/><line x1="4.22" y1="4.22" x2="5.64" y2="5.64"/><line x1="18.36" y1="18.36" x2="19.78" y2="19.78"/><line x1="1" y1="12" x2="3" y2="12"/><line x1="21" y1="12" x2="23" y2="12"/><line x1="4.22" y1="19.78" x2="5.64" y2="18.36"/><line x1="18.36" y1="5.64" x2="19.78" y2="4.22"/></svg>
+                        <span data-theme-label class="d-none d-md-inline">Sombre</span>
+                    </button>
+
+                    {% if not is_admin_only %}
+                        <button type="button" id="ccLiveToggle" class="cc-btn cc-btn-sm" title="Activer ou mettre en pause la mise à jour toutes les 10 secondes">
+                            <span id="ccLiveDot" class="cc-dot ok"></span>
+                            <span id="ccLiveLabel" class="mono">Auto 10s</span>
+                        </button>
                     {% endif %}
 
-                    <button type="button" id="tpLiveToggle" class="tp-live-switch" title="Mettre en pause ou reprendre la télémétrie temps réel">
-                        <span class="tp-status-dot online"></span>
-                        <span id="tpLiveLabel">LIVE · 10s</span>
-                    </button>
-
-                    <button type="button" onclick="window.location.reload()" class="tp-btn tp-btn-outline tp-btn-sm" title="Actualiser les graphiques et tableaux">
-                        <i class="fa-solid fa-rotate"></i>
-                        <span class="d-none d-sm-inline">Actualiser</span>
-                    </button>
-
                     {% if request.user.is_authenticated %}
-                        <form method="post" action="{% url 'logout' %}" class="m-0">
-                            {% csrf_token %}
-                            <button type="submit" class="tp-btn tp-btn-dark tp-btn-sm">
-                                <i class="fa-solid fa-right-from-bracket"></i>
-                                <span class="d-none d-sm-inline">Déconnexion</span>
+                        <div class="dropdown">
+                            <button type="button" class="cc-user-trigger" data-bs-toggle="dropdown" aria-expanded="false">
+                                <span class="cc-avatar">{{ request.user.first_name|default:request.user.username|slice:":1" }}</span>
+                                <span class="d-none d-sm-inline">{{ request.user.first_name|default:request.user.username }}</span>
+                                <svg class="cc-icon cc-icon-sm" viewBox="0 0 24 24" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
                             </button>
-                        </form>
+                            <div class="dropdown-menu dropdown-menu-end cc-dropdown">
+                                <div class="cc-dropdown-header">
+                                    <div class="fw-semibold" style="color: var(--cc-ink);">
+                                        Bonjour {{ request.user.first_name|default:request.user.username }}
+                                    </div>
+                                    <div class="small" style="color: var(--cc-ink-3);">
+                                        {% if profil %}{{ profil.get_role_display }} ({{ profil.role }}){% elif request.user.is_staff or request.user.is_superuser %}Administrateur système{% else %}Compte sans profil opérateur{% endif %}
+                                    </div>
+                                </div>
+                                {% if is_admin_only %}
+                                    <a href="{% url 'users_management' %}" class="cc-dropdown-item">Utilisateurs &amp; rôles</a>
+                                    <a href="/admin/" target="_blank" rel="noopener" class="cc-dropdown-item">Console Django Admin</a>
+                                {% else %}
+                                    <a href="{% url 'dashboard' %}" class="cc-dropdown-item">Tableau de bord</a>
+                                    {% if profil %}
+                                        <a href="{% url 'incidents' %}" class="cc-dropdown-item">Incidents</a>
+                                        <a href="{% url 'team_chat' %}" class="cc-dropdown-item">Chat Équipe</a>
+                                    {% endif %}
+                                {% endif %}
+                                <hr class="my-1" style="border-color: var(--cc-border);">
+                                <form method="post" action="{% url 'logout' %}" class="m-0">
+                                    {% csrf_token %}
+                                    <button type="submit" class="cc-dropdown-item is-danger">Se déconnecter</button>
+                                </form>
+                            </div>
+                        </div>
                     {% endif %}
                 </div>
             </header>
 
-            <!-- Main View Content -->
-            <main class="tp-content">
+            <main class="cc-main">
                 {% include "sensors/partials/_messages.html" %}
                 {% block content %}{% endblock %}
             </main>
 
-            <!-- Quiet Engineering Footer -->
-            <footer class="tp-footer">
-                <div><strong>ThermoPulse Cold Chain</strong> · Surveillance 2°C – 8°C · ESP8266, DHT11 &amp; MQTT</div>
-                <div class="font-mono">Dernière synchro : <span id="tpLastSyncTime">—</span></div>
+            <footer class="cc-footer">
+                <span>ColdChain · Supervision chaîne du froid (2 °C – 8 °C)</span>
+                <span class="mono">Dernière synchro : <span id="lastSyncTime">—</span></span>
             </footer>
         </div>
     </div>
 
-    <!-- Toast Notifications Stack -->
-    <div id="tpToastStack" class="tp-toast-stack" aria-live="polite" aria-atomic="true"></div>
+    {% include "sensors/partials/_confirm_modal.html" %}
+    <div id="ccToasts" class="cc-toasts" aria-live="polite" aria-atomic="true"></div>
 
-    <!-- Scripts -->
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="{% static 'sensors/js/app.js' %}?v=2"></script>
+    <script src="{% static 'sensors/js/app.js' %}?v=8"></script>
     {% block extra_scripts %}{% endblock %}
 </body>
 </html>

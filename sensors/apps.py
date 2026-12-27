@@ -13,9 +13,14 @@ class SensorsConfig(AppConfig):
         if os.getenv('MQTT_AUTO_START', 'true').lower() != 'true':
             return
 
+        # PythonAnywhere (plan gratuit) bloque le port TCP sortant 1883 ;
+        # l'ESP8266 y envoie ses mesures directement via HTTP POST /api/post.
+        if os.getenv('PYTHONANYWHERE_DOMAIN') or os.getenv('PYTHONANYWHERE_SITE'):
+            return
+
         blocked_commands = {
             'makemigrations', 'migrate', 'check', 'shell', 'test',
-            'mqtt_subscriber', 'collectstatic', 'createsuperuser',
+            'mqtt_subscriber', 'collectstatic', 'createsuperuser', 'init_operateurs',
         }
         is_manage_py = bool(sys.argv) and sys.argv[0].replace('\\', '/').endswith('manage.py')
 

@@ -1,0 +1,353 @@
+{% extends "sensors/base.html" %}
+
+{% block title %}Utilisateurs &amp; Rôles — ColdChain{% endblock %}
+{% block topbar_title %}Administration · Utilisateurs{% endblock %}
+
+{% block content %}
+<!-- En-tête -->
+<div class="cc-page-head">
+    <div>
+        <h1 class="cc-h1">Gestion des utilisateurs &amp; opérateurs</h1>
+        <p class="cc-subtitle">
+            Créez des comptes, attribuez les rôles uniques Cold Chain (<span class="mono">TECH</span>, <span class="mono">MANAGER</span>, <span class="mono">CEO</span>) et contrôlez les accès.
+        </p>
+    </div>
+    <div class="cc-actions">
+        <a href="/admin/auth/user/" target="_blank" rel="noopener" class="cc-btn cc-btn-sm">
+            Console Django Admin
+        </a>
+        <button type="button" class="cc-btn cc-btn-primary cc-btn-sm" data-bs-toggle="modal" data-bs-target="#createUserModal">
+            <svg class="cc-icon cc-icon-sm" viewBox="0 0 24 24" aria-hidden="true"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+            <span>Nouvel utilisateur</span>
+        </button>
+    </div>
+</div>
+
+<!-- Bandeau récapitulatif unifié -->
+<section class="cc-surface cc-summary-bar" aria-label="Statistiques utilisateurs">
+    <div class="cc-summary-cell">
+        <span class="cc-mini-label">Total comptes</span>
+        <span class="cc-mini-val" style="font-size: 22px;">{{ total_users }}</span>
+    </div>
+    <div class="cc-summary-cell">
+        <span class="cc-mini-label">Rôles Cold Chain assignés</span>
+        <span class="cc-mini-val" style="font-size: 22px; color: {% if operators_count == 3 %}var(--cc-ok){% else %}var(--cc-warn){% endif %};">
+            {{ operators_count }} / 3
+        </span>
+    </div>
+    <div class="cc-summary-cell">
+        <span class="cc-mini-label">Comptes actifs</span>
+        <span class="cc-mini-val" style="font-size: 22px; color: var(--cc-ok);">{{ active_users }}</span>
+    </div>
+    <div class="cc-summary-cell">
+        <span class="cc-mini-label">Administrateurs</span>
+        <span class="cc-mini-val" style="font-size: 22px; color: var(--cc-accent);">{{ admin_users }}</span>
+    </div>
+</section>
+
+<!-- Couverture des 3 rôles uniques Cold Chain -->
+<section class="cc-surface mb-4" aria-label="Attribution des rôles uniques">
+    <div class="cc-role-strip">
+        {% for rc in role_choices %}
+            <div class="cc-role-slot">
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                    <span class="mono fw-semibold" style="font-size: 12px; color: var(--cc-ink);">{{ rc.code }}</span>
+                    {% if rc.taken_by %}
+                        <span class="cc-badge ok">Assigné</span>
+                    {% else %}
+                        <span class="cc-badge warn">Disponible</span>
+                    {% endif %}
+                </div>
+                <div style="font-size: 12.5px; color: var(--cc-ink-3);">{{ rc.label }}</div>
+                <div class="mono mt-1" style="font-size: 12px; color: var(--cc-ink-2);">
+                    {% if rc.taken_by %}Compte : <strong>{{ rc.taken_by }}</strong>{% else %}Aucun compte rattaché{% endif %}
+                </div>
+            </div>
+        {% endfor %}
+    </div>
+</section>
+
+<!-- Table des utilisateurs -->
+<section class="cc-surface mb-4" aria-label="Liste des utilisateurs">
+    <div class="cc-panel-head">
+        <div>
+            <h2 class="cc-panel-title">Annuaire des comptes</h2>
+            <p class="cc-panel-sub">Les mots de passe sont hachés automatiquement ; les tokens Telegram ne sont jamais affichés en clair.</p>
+        </div>
+        <div class="d-flex align-items-center gap-2 flex-wrap">
+            <input type="search" id="usersSearch" class="cc-input" style="width: 190px; height: 32px; font-size: 12.5px;" placeholder="Rechercher un compte..." aria-label="Rechercher un utilisateur">
+            <div class="cc-seg" data-filter-target="#usersTable" role="group" aria-label="Filtrer par catégorie">
+                <button type="button" class="cc-seg-btn active" data-filter="all">Tous</button>
+                <button type="button" class="cc-seg-btn" data-filter="operator">Opérateurs</button>
+                <button type="button" class="cc-seg-btn" data-filter="admin">Admins</button>
+                <button type="button" class="cc-seg-btn" data-filter="inactive">Désactivés</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="cc-table-wrap">
+        <table id="usersTable" class="cc-table">
+            <thead>
+                <tr>
+                    <th>Utilisateur</th>
+                    <th>Type</th>
+                    <th>Rôle Cold Chain</th>
+                    <th>Téléphone</th>
+                    <th>Telegram</th>
+                    <th>Statut</th>
+                    <th>Dernière connexion</th>
+                    <th class="text-end">Actions</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in users_list %}
+                    {% with u=item.user op=item.operateur %}
+                    <tr data-category="{{ item.category }}" data-active="{% if u.is_active %}active{% else %}inactive{% endif %}">
+                        <td>
+                            <div class="d-flex align-items-center gap-2">
+                                <span class="cc-avatar" style="width: 28px; height: 28px; font-size: 11.5px;">
+                                    {{ u.first_name|default:u.username|slice:":1" }}
+                                </span>
+                                <div>
+                                    <div class="fw-semibold" style="color: var(--cc-ink);">
+                                        {{ u.get_full_name|default:u.username }}
+                                        {% if u.pk == request.user.pk %}
+                                            <span class="cc-badge neutral ms-1" style="font-size: 10.5px;">Vous</span>
+                                        {% endif %}
+                                    </div>
+                                    <div class="mono" style="font-size: 11.5px; color: var(--cc-ink-3);">
+                                        @{{ u.username }}{% if u.email %} · {{ u.email }}{% endif %}
+                                    </div>
+                                </div>
+                            </div>
+                        </td>
+                        <td>
+                            {% if item.is_admin %}
+                                <span class="cc-badge info">Administrateur</span>
+                            {% else %}
+                                <span class="cc-badge neutral">Standard</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if op %}
+                                <span class="cc-badge ok mono">{{ op.role }}</span>
+                                <div style="font-size: 11.5px; color: var(--cc-ink-3); margin-top: 2px;">{{ op.get_role_display }}</div>
+                            {% else %}
+                                <span style="font-size: 12px; color: var(--cc-ink-4);">Non assigné</span>
+                            {% endif %}
+                        </td>
+                        <td class="mono" style="font-size: 12.5px; color: var(--cc-ink-2);">
+                            {% if op and op.telephone %}{{ op.telephone }}{% else %}—{% endif %}
+                        </td>
+                        <td class="mono" style="font-size: 12px; color: var(--cc-ink-3);">
+                            {% if op and op.chat_id_telegram %}
+                                ID {{ op.chat_id_telegram }}
+                                {% if op.token_telegram %}<div style="font-size: 10.5px;">Token : ••••••••</div>{% endif %}
+                            {% else %}
+                                —
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if u.is_active %}
+                                <span class="cc-badge ok"><span class="cc-dot ok"></span>Actif</span>
+                            {% else %}
+                                <span class="cc-badge err"><span class="cc-dot err"></span>Désactivé</span>
+                            {% endif %}
+                        </td>
+                        <td class="mono" style="font-size: 12px; color: var(--cc-ink-3);">
+                            {% if u.last_login %}{{ u.last_login|date:"d/m/Y H:i" }}{% else %}Jamais{% endif %}
+                        </td>
+                        <td class="text-end">
+                            <div class="d-inline-flex align-items-center gap-1">
+                                <button type="button" class="cc-btn cc-btn-sm" data-bs-toggle="modal" data-bs-target="#editUserModal{{ u.id }}">
+                                    Modifier
+                                </button>
+
+                                {% if u.pk != request.user.pk %}
+                                    <form method="post" action="{% url 'user_toggle_active' u.id %}" class="m-0"
+                                          {% if u.is_active %}
+                                          data-confirm-title="Désactiver le compte @{{ u.username }}"
+                                          data-confirm-message="L'utilisateur @{{ u.username }} ne pourra plus se connecter tant que son compte ne sera pas réactivé."
+                                          data-confirm-action="Désactiver le compte"
+                                          {% endif %}>
+                                        {% csrf_token %}
+                                        <button type="submit" class="cc-btn cc-btn-sm">
+                                            {% if u.is_active %}Désactiver{% else %}Activer{% endif %}
+                                        </button>
+                                    </form>
+
+                                    <form method="post" action="{% url 'user_delete' u.id %}" class="m-0"
+                                          data-confirm-title="Supprimer définitivement @{{ u.username }}"
+                                          data-confirm-message="Cette action est irréversible. Le compte @{{ u.username }} ainsi que son profil opérateur associé seront supprimés."
+                                          data-confirm-action="Supprimer définitivement"
+                                          data-confirm-tone="danger">
+                                        {% csrf_token %}
+                                        <button type="submit" class="cc-btn cc-btn-sm" style="color: var(--cc-err);" title="Supprimer le compte">
+                                            Supprimer
+                                        </button>
+                                    </form>
+                                {% endif %}
+                            </div>
+                        </td>
+                    </tr>
+                    {% endwith %}
+                {% empty %}
+                    <tr>
+                        <td colspan="8" class="text-center py-5" style="color: var(--cc-ink-3);">
+                            Aucun utilisateur enregistré.
+                        </td>
+                    </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</section>
+
+<!-- MODAL CRÉATION UTILISATEUR -->
+<div class="modal fade" id="createUserModal" tabindex="-1" aria-labelledby="createUserLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content cc-modal">
+            <div class="modal-header" style="border-bottom: 1px solid var(--cc-border); padding: 16px 20px;">
+                <h2 class="modal-title h6 mb-0 fw-semibold" id="createUserLabel">Créer un utilisateur</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+            </div>
+            <form method="post" action="{% url 'user_create' %}">
+                {% csrf_token %}
+                <div class="modal-body p-4">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label for="new_username" class="cc-label">Nom d'utilisateur *</label>
+                            <input id="new_username" type="text" name="username" class="cc-input mono" placeholder="ex: operateur_nord" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="new_password" class="cc-label">Mot de passe (min. 6) *</label>
+                            <input id="new_password" type="password" name="password" class="cc-input" minlength="6" placeholder="••••••••" required>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="new_first_name" class="cc-label">Prénom</label>
+                            <input id="new_first_name" type="text" name="first_name" class="cc-input" placeholder="Prénom">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="new_last_name" class="cc-label">Nom</label>
+                            <input id="new_last_name" type="text" name="last_name" class="cc-input" placeholder="Nom">
+                        </div>
+                        <div class="col-12">
+                            <label for="new_email" class="cc-label">Adresse email</label>
+                            <input id="new_email" type="email" name="email" class="cc-input" placeholder="prenom@coldchain.local">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="new_account_type" class="cc-label">Type de compte</label>
+                            <select id="new_account_type" name="account_type" class="cc-input">
+                                <option value="operator" selected>Standard (Opérateur)</option>
+                                <option value="admin">Administrateur</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="new_role" class="cc-label">Rôle Cold Chain (unique)</label>
+                            <select id="new_role" name="role" class="cc-input">
+                                <option value="">Aucun rôle opérateur</option>
+                                {% for rc in role_choices %}
+                                    <option value="{{ rc.code }}" {% if rc.taken_by %}disabled{% endif %}>
+                                        {{ rc.code }} — {{ rc.label }}{% if rc.taken_by %} (pris par {{ rc.taken_by }}){% endif %}
+                                    </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="new_phone" class="cc-label">Téléphone</label>
+                            <input id="new_phone" type="text" name="telephone" class="cc-input mono" placeholder="+212600000000">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="new_chat_id" class="cc-label">Chat ID Telegram</label>
+                            <input id="new_chat_id" type="text" name="chat_id_telegram" class="cc-input mono" placeholder="Optionnel">
+                        </div>
+                        <div class="col-12">
+                            <label for="new_token" class="cc-label">Token Telegram</label>
+                            <input id="new_token" type="password" name="token_telegram" class="cc-input mono" placeholder="Optionnel (fictif en local)">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer" style="border-top: 1px solid var(--cc-border); padding: 12px 20px;">
+                    <button type="button" class="cc-btn cc-btn-sm" data-bs-dismiss="modal">Annuler</button>
+                    <button type="submit" class="cc-btn cc-btn-primary cc-btn-sm">Créer l'utilisateur</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- MODALS MODIFICATION UTILISATEUR (hors de la table) -->
+{% for item in users_list %}
+{% with u=item.user op=item.operateur %}
+<div class="modal fade" id="editUserModal{{ u.id }}" tabindex="-1" aria-labelledby="editUserLabel{{ u.id }}" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content cc-modal">
+            <div class="modal-header" style="border-bottom: 1px solid var(--cc-border); padding: 16px 20px;">
+                <h2 class="modal-title h6 mb-0 fw-semibold" id="editUserLabel{{ u.id }}">Modifier @{{ u.username }}</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Fermer"></button>
+            </div>
+            <form method="post" action="{% url 'user_update' u.id %}">
+                {% csrf_token %}
+                <div class="modal-body p-4">
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label for="edit_fn_{{ u.id }}" class="cc-label">Prénom</label>
+                            <input id="edit_fn_{{ u.id }}" type="text" name="first_name" value="{{ u.first_name }}" class="cc-input">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="edit_ln_{{ u.id }}" class="cc-label">Nom</label>
+                            <input id="edit_ln_{{ u.id }}" type="text" name="last_name" value="{{ u.last_name }}" class="cc-input">
+                        </div>
+                        <div class="col-12">
+                            <label for="edit_email_{{ u.id }}" class="cc-label">Email</label>
+                            <input id="edit_email_{{ u.id }}" type="email" name="email" value="{{ u.email }}" class="cc-input">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="edit_type_{{ u.id }}" class="cc-label">Type de compte</label>
+                            <select id="edit_type_{{ u.id }}" name="account_type" class="cc-input" {% if u.pk == request.user.pk %}disabled{% endif %}>
+                                <option value="operator" {% if not item.is_admin %}selected{% endif %}>Standard (Opérateur)</option>
+                                <option value="admin" {% if item.is_admin %}selected{% endif %}>Administrateur</option>
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="edit_role_{{ u.id }}" class="cc-label">Rôle Cold Chain</label>
+                            <select id="edit_role_{{ u.id }}" name="role" class="cc-input">
+                                <option value="" {% if not op %}selected{% endif %}>Aucun rôle opérateur</option>
+                                {% for rc in role_choices %}
+                                    <option value="{{ rc.code }}"
+                                        {% if op and op.role == rc.code %}selected{% endif %}
+                                        {% if rc.taken_by and rc.taken_by != u.username %}disabled{% endif %}>
+                                        {{ rc.code }} — {{ rc.label }}{% if rc.taken_by and rc.taken_by != u.username %} (pris){% endif %}
+                                    </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label for="edit_phone_{{ u.id }}" class="cc-label">Téléphone</label>
+                            <input id="edit_phone_{{ u.id }}" type="text" name="telephone" value="{{ op.telephone|default:'' }}" class="cc-input mono">
+                        </div>
+                        <div class="col-md-6">
+                            <label for="edit_chat_{{ u.id }}" class="cc-label">Chat ID Telegram</label>
+                            <input id="edit_chat_{{ u.id }}" type="text" name="chat_id_telegram" value="{{ op.chat_id_telegram|default:'' }}" class="cc-input mono">
+                        </div>
+                        <div class="col-12">
+                            <label for="edit_token_{{ u.id }}" class="cc-label">Nouveau Token Telegram (laisser vide pour conserver)</label>
+                            <input id="edit_token_{{ u.id }}" type="password" name="token_telegram" class="cc-input mono" placeholder="••••••••">
+                        </div>
+                        <div class="col-12">
+                            <label for="edit_pwd_{{ u.id }}" class="cc-label">Réinitialiser le mot de passe (optionnel, min. 6 car.)</label>
+                            <input id="edit_pwd_{{ u.id }}" type="password" name="new_password" class="cc-input" minlength="6" placeholder="Laisser vide pour ne pas changer">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer" style="border-top: 1px solid var(--cc-border); padding: 12px 20px;">
+                    <button type="button" class="cc-btn cc-btn-sm" data-bs-dismiss="modal">Annuler</button>
+                    <button type="submit" class="cc-btn cc-btn-primary cc-btn-sm">Enregistrer les modifications</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endwith %}
+{% endfor %}
+{% endblock %}

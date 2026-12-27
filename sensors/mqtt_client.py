@@ -9,9 +9,8 @@ import uuid
 from django.conf import settings
 from django.db import close_old_connections
 import paho.mqtt.client as mqtt
-import paho.mqtt.publish as mqtt_publish
 
-from .models import Dht11, LedState
+from .models import Dht11
 from .services import traiter_mesure
 
 logger = logging.getLogger(__name__)
@@ -24,15 +23,6 @@ _bg_connected = False
 
 def get_topic_prefix():
     return getattr(settings, 'MQTT_TOPIC_PREFIX', '').strip('/')
-
-
-def get_led_topic(device_id=None):
-    """Retourne le topic MQTT de commande LED pour un équipement donné."""
-    default_device = getattr(settings, 'MQTT_DEFAULT_DEVICE_ID', 'esp8266-001')
-    target_device = (device_id or default_device).strip() or default_device
-    prefix = get_topic_prefix()
-    base = f"{prefix}/" if prefix else ""
-    return f"{base}devices/{target_device}/cmd/led", target_device
 
 
 def get_sensor_topic(device_id=None):
@@ -48,14 +38,12 @@ def get_subscription_topics():
     prefix = get_topic_prefix()
     base = f"{prefix}/" if prefix else ""
     sensor_topic = getattr(settings, 'MQTT_SENSOR_TOPIC', f"{base}sensors/+/dht11")
-    led_cmd_topic = f"{base}devices/+/cmd/led"
-    led_state_topic = getattr(settings, 'MQTT_LED_STATE_TOPIC', f"{base}devices/+/state/led")
-    return sensor_topic, led_cmd_topic, led_state_topic
+    return (sensor_topic,)
 
 
 def handle_mqtt_message(topic, payload_bytes, log_fn=None, err_fn=None):
     """
-    Traite un message MQTT entrant (DHT11 ou LED) et met à jour la base de données.
+    Traite un message MQTT entrant du capteur DHT11 et met à jour la base de données.
     """
     close_old_connections()
     prefix = get_topic_prefix()
@@ -71,7 +59,7 @@ def handle_mqtt_message(topic, payload_bytes, log_fn=None, err_fn=None):
     if prefix and parts and parts[0] == prefix:
         parts = parts[1:]
 
-    # 1. Messages capteurs DHT11 : sensors/<device_id>/dht11
+    # Messages capteurs DHT11 : sensors/<device_id>/dht11
     if len(parts) == 3 and parts[0] == 'sensors' and parts[2] == 'dht11':
         device_id = parts[1] or 'esp8266-001'
         try:
@@ -112,22 +100,6 @@ def handle_mqtt_message(topic, payload_bytes, log_fn=None, err_fn=None):
                 err_fn(err_msg)
             else:
                 logger.warning(err_msg)
-        return
-
-    # 2. Messages commande/état LED : devices/<device_id>/cmd/led ou devices/<device_id>/state/led
-    if len(parts) == 4 and parts[0] == 'devices' and parts[3] == 'led' and parts[2] in ('cmd', 'state'):
-        device_id = parts[1] or 'esp8266-001'
-        cmd = payload_str.upper()
-        if cmd in ('ON', 'OFF'):
-            LedState.objects.update_or_create(
-                device_id=device_id,
-                defaults={'state': cmd},
-            )
-            msg = f"[MQTT] {topic} -> LED [{device_id}] = {cmd}"
-            if log_fn:
-                log_fn(msg)
-            else:
-                print(msg, flush=True)
 
 
 def create_mqtt_client(client_id_prefix="django-iot"):
@@ -144,7 +116,7 @@ def create_mqtt_client(client_id_prefix="django-iot"):
 def start_mqtt_background_subscriber():
     """
     Démarre automatiquement le subscriber MQTT en arrière-plan dans Django
-    (aucun second terminal nécessaire : dès que runserver tourne, MQTT écoute l'ESP8266).
+    pour la télémétrie DHT11 (ESP8266).
     """
     global _bg_started, _bg_client, _bg_connected
 
@@ -156,7 +128,7 @@ def start_mqtt_background_subscriber():
     broker_host = getattr(settings, 'MQTT_BROKER_HOST', 'broker.hivemq.com')
     broker_port = int(getattr(settings, 'MQTT_BROKER_PORT', 1883))
     keepalive = int(getattr(settings, 'MQTT_KEEPALIVE', 60))
-    sensor_topic, led_cmd_topic, led_state_topic = get_subscription_topics()
+    (sensor_topic,) = get_subscription_topics()
 
     client = create_mqtt_client("django-auto")
     _bg_client = client
@@ -167,10 +139,8 @@ def start_mqtt_background_subscriber():
         if rc == 0:
             _bg_connected = True
             c.subscribe(sensor_topic, qos=1)
-            c.subscribe(led_cmd_topic, qos=1)
-            c.subscribe(led_state_topic, qos=1)
             print(f"[MQTT AUTO] MQTT connecté ({broker_host}:{broker_port})", flush=True)
-            print(f"[MQTT AUTO] Écoute : {sensor_topic} | {led_cmd_topic}", flush=True)
+            print(f"[MQTT AUTO] Écoute capteur : {sensor_topic}", flush=True)
         else:
             _bg_connected = False
             print(f"[MQTT AUTO] Échec connexion broker (code={reason_code})", flush=True)
@@ -199,42 +169,3 @@ def start_mqtt_background_subscriber():
 
     thread = threading.Thread(target=_connect_loop, name="django-mqtt-auto", daemon=True)
     thread.start()
-
-
-def publish_led_command(state, device_id=None):
-    """
-    Publie une commande LED ('ON' ou 'OFF') sur le broker MQTT
-    et enregistre le dernier état demandé en base de données.
-    """
-    normalized = str(state).strip().upper()
-    if normalized not in ('ON', 'OFF'):
-        return False, "Commande invalide : utilisez 'ON' ou 'OFF'."
-
-    host = getattr(settings, 'MQTT_BROKER_HOST', 'broker.hivemq.com')
-    port = int(getattr(settings, 'MQTT_BROKER_PORT', 1883))
-    topic, target_device = get_led_topic(device_id)
-
-    try:
-        # Réutilise le client MQTT déjà connecté en arrière-plan si actif (envoi instantané)
-        if _bg_client is not None and _bg_connected:
-            info = _bg_client.publish(topic, payload=normalized, qos=1, retain=False)
-            info.wait_for_publish(timeout=5)
-        else:
-            mqtt_publish.single(
-                topic=topic,
-                payload=normalized,
-                hostname=host,
-                port=port,
-                qos=1,
-                retain=False,
-            )
-
-        LedState.objects.update_or_create(
-            device_id=target_device,
-            defaults={'state': normalized},
-        )
-        logger.info(f"Commande MQTT publiée : {topic} -> {normalized}")
-        return True, f"LED {normalized} envoyée sur {topic}"
-    except Exception as exc:
-        logger.error(f"Erreur publication MQTT ({host}:{port}, {topic}) : {exc}")
-        return False, f"Erreur connexion broker MQTT ({host}:{port}) : {exc}"

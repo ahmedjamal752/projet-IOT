@@ -1,19 +1,11 @@
-/* ==========================================================================
-   ThermoPulse IoT — Interactive Telemetry, Charts & Hardware Controller
-   Guided by ui-ux-pro-max + iot-dashboard-design (zero backend logic changes)
-   ========================================================================== */
-
 (function () {
     'use strict';
 
-    /* ----------------------------------------------------------------------
-       1. Helpers: CSRF, CSS Tokens, A11y Announcer, Toast Stack
-       ---------------------------------------------------------------------- */
     function getCookie(name) {
         if (!document.cookie) return null;
-        const parts = document.cookie.split(';');
-        for (let i = 0; i < parts.length; i++) {
-            const c = parts[i].trim();
+        const cookies = document.cookie.split(';');
+        for (let i = 0; i < cookies.length; i++) {
+            const c = cookies[i].trim();
             if (c.startsWith(name + '=')) {
                 return decodeURIComponent(c.substring(name.length + 1));
             }
@@ -22,960 +14,925 @@
     }
 
     function getCsrfToken() {
-        const cookieToken = getCookie('csrftoken');
-        if (cookieToken) return cookieToken;
+        const fromCookie = getCookie('csrftoken');
+        if (fromCookie) return fromCookie;
         const hidden = document.querySelector('input[name="csrfmiddlewaretoken"]');
         return hidden ? hidden.value : '';
     }
 
-    function cssVar(name, fallback) {
-        const val = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-        return val || fallback;
-    }
+    function showToast(message, tone) {
+        const host = document.getElementById('ccToasts');
+        if (!host) return;
 
-    function announceStatus(text) {
-        const el = document.getElementById('tpA11yStatus');
-        if (!el) return;
-        el.textContent = '';
-        window.requestAnimationFrame(() => {
-            el.textContent = text;
-        });
-    }
-
-    function showToast(message, type) {
-        const stack = document.getElementById('tpToastStack');
-        if (!stack) return;
-
-        const kind = type || 'info';
-        const iconMap = {
-            success: 'fa-circle-check text-success',
-            danger: 'fa-circle-exclamation text-danger',
-            info: 'fa-circle-info text-info'
-        };
-
-        const toast = document.createElement('div');
-        toast.className = `tp-toast is-${kind}`;
-        toast.setAttribute('role', 'status');
-
-        const icon = document.createElement('i');
-        icon.className = `fa-solid ${iconMap[kind] || iconMap.info} mt-1`;
-        icon.setAttribute('aria-hidden', 'true');
-
-        const body = document.createElement('div');
-        body.className = 'flex-grow-1';
-        body.textContent = message;
-
-        const closeBtn = document.createElement('button');
-        closeBtn.type = 'button';
-        closeBtn.className = 'btn-close btn-close-white btn-sm';
-        closeBtn.setAttribute('aria-label', 'Fermer');
-        closeBtn.addEventListener('click', () => toast.remove());
-
-        toast.append(icon, body, closeBtn);
-        stack.appendChild(toast);
+        const el = document.createElement('div');
+        el.className = 'cc-toast' + (tone ? ' is-' + tone : '');
+        el.setAttribute('role', 'status');
+        el.textContent = message;
+        host.appendChild(el);
 
         window.setTimeout(() => {
-            toast.style.opacity = '0';
-            toast.style.transform = 'translateY(6px)';
-            toast.style.transition = 'all 180ms ease';
-            window.setTimeout(() => toast.remove(), 200);
-        }, 4000);
+            el.style.opacity = '0';
+            el.style.transition = 'opacity 160ms ease';
+            window.setTimeout(() => el.remove(), 180);
+        }, 3600);
     }
 
-    window.tpShowToast = showToast;
-
     /* ----------------------------------------------------------------------
-       2. Dark / Light Theme Switcher (persisted in localStorage)
+       0. Theme Switcher (Vert Glacé Light <-> Deep Obsidian Dark)
        ---------------------------------------------------------------------- */
-    const themeListeners = [];
+    function isDarkTheme() {
+        return document.documentElement.getAttribute('data-theme') === 'dark';
+    }
 
-    function applyThemeUI(theme) {
-        const icon = document.getElementById('tpThemeIcon');
-        const label = document.getElementById('tpThemeLabel');
-        const isDark = theme === 'dark';
-        if (icon) {
-            icon.className = isDark ? 'fa-solid fa-sun' : 'fa-solid fa-moon';
+    function applyTheme(theme, persist) {
+        const next = theme === 'dark' ? 'dark' : 'light';
+        document.documentElement.setAttribute('data-theme', next);
+        if (persist) {
+            try { localStorage.setItem('cc-theme', next); } catch (_) {}
         }
-        if (label) {
-            label.textContent = isDark ? 'Clair' : 'Sombre';
-        }
+        document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
+            const isDark = next === 'dark';
+            btn.setAttribute('aria-pressed', String(isDark));
+            btn.setAttribute('title', isDark ? 'Passer en mode clair' : 'Passer en mode sombre');
+            const lbl = btn.querySelector('[data-theme-label]');
+            if (lbl) lbl.textContent = isDark ? 'Clair' : 'Sombre';
+        });
+        syncChartsTheme();
     }
 
     function initThemeToggle() {
-        const btn = document.getElementById('tpThemeToggle');
-        const current = document.documentElement.getAttribute('data-theme') || 'dark';
-        applyThemeUI(current);
-
-        if (!btn) return;
-        btn.addEventListener('click', () => {
-            const active = document.documentElement.getAttribute('data-theme') || 'dark';
-            const next = active === 'dark' ? 'light' : 'dark';
-            document.documentElement.setAttribute('data-theme', next);
-            try {
-                localStorage.setItem('tp-theme', next);
-            } catch (_) {}
-            applyThemeUI(next);
-            themeListeners.forEach((fn) => fn(next));
-            announceStatus(next === 'dark' ? 'Thème sombre activé' : 'Thème clair activé');
+        const current = isDarkTheme() ? 'dark' : 'light';
+        applyTheme(current, false);
+        document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                applyTheme(isDarkTheme() ? 'light' : 'dark', true);
+            });
         });
     }
 
-    /* ----------------------------------------------------------------------
-       3. Responsive Sidebar Drawer & Refresh Button
-       ---------------------------------------------------------------------- */
-    function initSidebarDrawer() {
-        const sidebar = document.getElementById('tpSidebar');
-        const backdrop = document.getElementById('tpSidebarBackdrop');
-        const toggleBtn = document.getElementById('tpMenuToggle');
-        const closeBtn = document.getElementById('tpSidebarClose');
-        const refreshBtn = document.getElementById('tpRefreshBtn');
+    function getChartPalette() {
+        const dark = isDarkTheme();
+        return {
+            text: dark ? '#839b95' : '#5a726c',
+            grid: dark ? '#182421' : '#ebf4f1',
+            tooltipBg: dark ? '#111a18' : '#0e1d1a',
+            tooltipBorder: dark ? '#2a3e39' : '#0e1d1a',
+            okPt: dark ? '#4ae0b8' : '#087458',
+            errPt: dark ? '#f97066' : '#b42318',
+            tempLine: dark ? '#f97066' : '#b42318',
+            tempFill: dark ? 'rgba(249, 112, 102, 0.10)' : 'rgba(180, 35, 24, 0.06)',
+            maxLine: dark ? 'rgba(249, 112, 102, 0.45)' : 'rgba(180, 35, 24, 0.45)',
+            minLine: dark ? 'rgba(83, 197, 232, 0.50)' : 'rgba(11, 110, 138, 0.45)',
+            humLine: dark ? '#2ec4ac' : '#0e8f7b',
+            humFill: dark ? 'rgba(46, 196, 172, 0.12)' : 'rgba(14, 143, 123, 0.08)'
+        };
+    }
 
-        if (refreshBtn) {
-            refreshBtn.addEventListener('click', () => window.location.reload());
+    function syncChartsTheme() {
+        const p = getChartPalette();
+        if (typeof Chart !== 'undefined') {
+            Chart.defaults.color = p.text;
         }
+        if (chartState.tempChart) {
+            const c = chartState.tempChart;
+            const slice = getSlice();
+            const ptColors = slice.temps.map((t) =>
+                t !== null && (t < chartState.tempMin || t > chartState.tempMax) ? p.errPt : p.okPt
+            );
+            c.data.datasets[0].borderColor = p.tempLine;
+            c.data.datasets[0].backgroundColor = p.tempFill;
+            c.data.datasets[0].pointBackgroundColor = ptColors;
+            c.data.datasets[0].pointBorderColor = ptColors;
+            c.data.datasets[1].borderColor = p.maxLine;
+            c.data.datasets[2].borderColor = p.minLine;
+            if (c.data.datasets[3]) {
+                c.data.datasets[3].borderColor = p.humLine;
+                c.data.datasets[3].pointBackgroundColor = p.humLine;
+            }
+            c.options.scales.y.grid.color = p.grid;
+            c.options.scales.x.ticks.color = p.text;
+            c.options.scales.y.ticks.color = p.text;
+            c.options.plugins.legend.labels.color = p.text;
+            c.options.plugins.tooltip.backgroundColor = p.tooltipBg;
+            c.options.plugins.tooltip.borderColor = p.tooltipBorder;
+            c.update('none');
+        }
+        if (chartState.humChart) {
+            const c = chartState.humChart;
+            c.data.datasets[0].borderColor = p.humLine;
+            c.data.datasets[0].backgroundColor = p.humFill;
+            c.data.datasets[0].pointBackgroundColor = p.humLine;
+            c.options.scales.y.grid.color = p.grid;
+            c.options.scales.x.ticks.color = p.text;
+            c.options.scales.y.ticks.color = p.text;
+            c.options.plugins.legend.labels.color = p.text;
+            c.options.plugins.tooltip.backgroundColor = p.tooltipBg;
+            c.options.plugins.tooltip.borderColor = p.tooltipBorder;
+            c.update('none');
+        }
+    }
 
+    /* ----------------------------------------------------------------------
+       1. Mobile Sidebar Drawer
+       ---------------------------------------------------------------------- */
+    function initSidebar() {
+        const sidebar = document.getElementById('ccSidebar');
+        const backdrop = document.getElementById('ccBackdrop');
+        const openBtn = document.getElementById('ccMenuBtn');
+        const closeBtn = document.getElementById('ccSidebarClose');
         if (!sidebar) return;
 
-        function closeDrawer() {
-            sidebar.classList.remove('open');
-            if (backdrop) backdrop.classList.remove('show');
-            if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
-        }
-
-        function openDrawer() {
+        function open() {
             sidebar.classList.add('open');
             if (backdrop) backdrop.classList.add('show');
-            if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'true');
+        }
+        function close() {
+            sidebar.classList.remove('open');
+            if (backdrop) backdrop.classList.remove('show');
         }
 
-        if (toggleBtn) toggleBtn.addEventListener('click', openDrawer);
-        if (closeBtn) closeBtn.addEventListener('click', closeDrawer);
-        if (backdrop) backdrop.addEventListener('click', closeDrawer);
-
-        sidebar.querySelectorAll('a[href^="#"]').forEach((link) => {
-            link.addEventListener('click', () => {
-                if (window.innerWidth < 992) closeDrawer();
-            });
-        });
-
+        if (openBtn) openBtn.addEventListener('click', open);
+        if (closeBtn) closeBtn.addEventListener('click', close);
+        if (backdrop) backdrop.addEventListener('click', close);
         document.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape') closeDrawer();
+            if (e.key === 'Escape') close();
         });
     }
 
     /* ----------------------------------------------------------------------
-       4. One-Click Copy for MQTT Broker & Topics
+       2. Ethical Confirmation Modal for Irreversible / Consequential Forms
        ---------------------------------------------------------------------- */
-    function initCopyButtons() {
-        document.querySelectorAll('[data-copy-text]').forEach((btn) => {
-            btn.addEventListener('click', async () => {
-                const text = btn.getAttribute('data-copy-text') || '';
-                if (!text) return;
-                try {
-                    await navigator.clipboard.writeText(text);
-                    const icon = btn.querySelector('i');
-                    if (icon) {
-                        const prev = icon.className;
-                        icon.className = 'fa-solid fa-check text-success';
-                        window.setTimeout(() => { icon.className = prev; }, 1400);
+    function initConfirmForms() {
+        const modalEl = document.getElementById('ccConfirmModal');
+        const titleEl = document.getElementById('ccConfirmTitle');
+        const bodyEl = document.getElementById('ccConfirmBody');
+        const okBtn = document.getElementById('ccConfirmOk');
+        if (!modalEl || !okBtn || typeof bootstrap === 'undefined') return;
+
+        const modal = new bootstrap.Modal(modalEl);
+        let pendingForm = null;
+
+        document.querySelectorAll('form[data-confirm-message]').forEach((form) => {
+            form.addEventListener('submit', (e) => {
+                if (form.dataset.confirmed === 'true') {
+                    const submitBtn = form.querySelector('button[type="submit"]');
+                    if (submitBtn && !submitBtn.disabled) {
+                        submitBtn.disabled = true;
+                        submitBtn.textContent = 'Enregistrement...';
                     }
-                    showToast(`Copié : ${text}`, 'info');
-                } catch (_) {
-                    showToast('Copie impossible dans ce navigateur.', 'danger');
+                    return;
                 }
+                if (!form.checkValidity()) {
+                    form.reportValidity();
+                    e.preventDefault();
+                    return;
+                }
+                e.preventDefault();
+                pendingForm = form;
+                if (titleEl) titleEl.textContent = form.dataset.confirmTitle || 'Confirmer cette action';
+                if (bodyEl) bodyEl.textContent = form.dataset.confirmMessage;
+                okBtn.textContent = form.dataset.confirmAction || 'Confirmer';
+                okBtn.className = form.dataset.confirmTone === 'danger'
+                    ? 'cc-btn cc-btn-danger'
+                    : 'cc-btn cc-btn-primary';
+                modal.show();
             });
         });
+
+        okBtn.addEventListener('click', () => {
+            if (!pendingForm) return;
+            pendingForm.dataset.confirmed = 'true';
+            modal.hide();
+            pendingForm.requestSubmit ? pendingForm.requestSubmit() : pendingForm.submit();
+            pendingForm = null;
+        });
     }
 
     /* ----------------------------------------------------------------------
-       5. Precision Thermal Range Gauge & Humidity Bar
+       3. Thermal Range Needle
        ---------------------------------------------------------------------- */
-    function updateThermalGauge(temp, min, max) {
-        const needle = document.getElementById('tpGaugeNeedle');
+    function updateRangeNeedle(temp, min, max) {
+        const needle = document.getElementById('ccRangeNeedle');
         if (!needle || Number.isNaN(temp) || Number.isNaN(min) || Number.isNaN(max)) return;
-
         const span = Math.max(1, max - min);
-        const lowBound = min - span * 0.65;
-        const highBound = max + span * 0.65;
-        let pct = ((temp - lowBound) / (highBound - lowBound)) * 100;
-        pct = Math.max(3, Math.min(97, pct));
+        const low = min - span * 0.5;
+        const high = max + span * 0.5;
+        const pct = Math.max(4, Math.min(96, ((temp - low) / (high - low)) * 100));
         needle.style.left = pct.toFixed(1) + '%';
+        const isOk = temp >= min && temp <= max;
+        needle.classList.toggle('is-ok', isOk);
+        needle.classList.toggle('is-err', !isOk);
     }
 
-    function updateHumidityBar(hum) {
-        const fill = document.getElementById('tpHumBarFill');
-        if (!fill || Number.isNaN(hum)) return;
-        const pct = Math.max(0, Math.min(100, hum));
-        fill.style.width = pct.toFixed(1) + '%';
-    }
-
-    function initInstrumentGauges() {
-        const tempEl = document.getElementById('kpiTempValue');
-        const humEl = document.getElementById('kpiHumValue');
+    /* ----------------------------------------------------------------------
+       4. AI Temperature Prediction (+15 min) Live DOM Updater
+       ---------------------------------------------------------------------- */
+    function updateAiPredictionUI(pred) {
+        if (!pred || !pred.available) return;
+        const tempEl = document.getElementById('aiPredTemp');
+        const badgeEl = document.getElementById('aiPredBadge');
+        const deltaEl = document.getElementById('aiPredDelta');
+        const detailEl = document.getElementById('aiPredDetail');
+        const horizonEl = document.getElementById('aiHorizonTime');
+        const rfEl = document.getElementById('aiPredRf');
+        const lrEl = document.getElementById('aiPredLr');
 
         if (tempEl) {
-            const temp = parseFloat(String(tempEl.dataset.temp || '').replace(',', '.'));
-            const min = parseFloat(String(tempEl.dataset.min || '').replace(',', '.'));
-            const max = parseFloat(String(tempEl.dataset.max || '').replace(',', '.'));
-            if (!Number.isNaN(temp)) updateThermalGauge(temp, min, max);
+            tempEl.textContent = Number(pred.predicted_temp).toFixed(1);
+            const tone = pred.status_code === 'incident' ? 'is-err' : (pred.status_code === 'preventive' ? 'is-warn' : 'is-ok');
+            tempEl.className = 'cc-ai-temp mono ' + tone;
         }
-        if (humEl) {
-            const hum = parseFloat(String(humEl.dataset.hum || '').replace(',', '.'));
-            if (!Number.isNaN(hum)) updateHumidityBar(hum);
+        if (badgeEl) {
+            const cls = pred.status_code === 'incident' ? 'err' : (pred.status_code === 'preventive' ? 'warn' : 'ok');
+            badgeEl.className = 'cc-badge ' + cls;
+            badgeEl.textContent = pred.status_label;
         }
+        if (deltaEl) {
+            const cls = pred.trend_code === 'up' ? 'warn' : (pred.trend_code === 'down' ? 'info' : 'neutral');
+            deltaEl.className = 'cc-badge ' + cls + ' mono';
+            deltaEl.textContent = `${pred.delta_str} · ${pred.trend_label}`;
+        }
+        if (detailEl) detailEl.textContent = pred.status_detail;
+        if (horizonEl && pred.horizon_time) horizonEl.textContent = pred.horizon_time;
+        if (rfEl) rfEl.textContent = Number(pred.pred_rf).toFixed(1) + ' °C';
+        if (lrEl) lrEl.textContent = Number(pred.pred_lr).toFixed(1) + ' °C';
+
+        if (pred.features) {
+            const setTxt = (id, val, unit) => {
+                const node = document.getElementById(id);
+                if (node && val !== undefined) node.textContent = `${Number(val).toFixed(1)} ${unit}`;
+            };
+            setTxt('aiFeatT0', pred.features.t0, '°C');
+            setTxt('aiFeatHum', pred.features.hum, '%');
+            setTxt('aiFeatT5', pred.features.t5, '°C');
+            setTxt('aiFeatT10', pred.features.t10, '°C');
+            setTxt('aiFeatT15', pred.features.t15, '°C');
+        }
+        chartState.aiPrediction = pred;
     }
 
     /* ----------------------------------------------------------------------
-       6. Tactile MQTT LED Actuator Control
-       ---------------------------------------------------------------------- */
-    function updateLedUI(state) {
-        const isOn = state === 'ON';
-        const lamp = document.getElementById('ledIconWrapper');
-        const badge = document.getElementById('ledStateBadge');
-        const btnOn = document.getElementById('btnLedOn');
-        const btnOff = document.getElementById('btnLedOff');
-
-        if (lamp) {
-            lamp.classList.toggle('is-on', isOn);
-            lamp.classList.toggle('is-off', !isOn);
-        }
-        if (badge) {
-            badge.className = isOn ? 'tp-chip solid-warn' : 'tp-chip neutral';
-            badge.innerHTML = isOn
-                ? '<i class="fa-solid fa-bolt" aria-hidden="true"></i> ALLUMÉE (ON)'
-                : '<i class="fa-regular fa-circle" aria-hidden="true"></i> ÉTEINTE (OFF)';
-        }
-        if (btnOn) {
-            btnOn.classList.toggle('is-active', isOn);
-            btnOn.setAttribute('aria-pressed', String(isOn));
-        }
-        if (btnOff) {
-            btnOff.classList.toggle('is-active', !isOn);
-            btnOff.setAttribute('aria-pressed', String(!isOn));
-        }
-    }
-
-    window.sendLedCommand = async function (state) {
-        const btnOn = document.getElementById('btnLedOn');
-        const btnOff = document.getElementById('btnLedOff');
-        const feedback = document.getElementById('ledFeedback');
-        const panel = document.getElementById('ledControlPanel');
-        const deviceId = panel ? (panel.dataset.deviceId || 'esp8266-001') : 'esp8266-001';
-
-        const activeBtn = state === 'ON' ? btnOn : btnOff;
-        const originalHtml = activeBtn ? activeBtn.innerHTML : '';
-
-        if (btnOn) btnOn.disabled = true;
-        if (btnOff) btnOff.disabled = true;
-        if (activeBtn) {
-            activeBtn.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Envoi...';
-        }
-
-        try {
-            const res = await fetch('/api/led/', {
-                method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    'X-CSRFToken': getCsrfToken(),
-                    'X-Requested-With': 'XMLHttpRequest',
-                    'Accept': 'application/json'
-                },
-                body: JSON.stringify({ state: state, device_id: deviceId })
-            });
-
-            const data = await res.json();
-            if (res.ok && data.ok) {
-                updateLedUI(data.state);
-                if (feedback) {
-                    feedback.className = 'small mt-2 fw-medium';
-                    feedback.style.color = 'var(--signal-ok-text)';
-                    feedback.textContent = data.message;
-                }
-                showToast(data.message, 'success');
-                announceStatus(`LED ${data.state}`);
-            } else {
-                const msg = data.message || 'Échec de publication MQTT.';
-                if (feedback) {
-                    feedback.className = 'small mt-2 fw-medium';
-                    feedback.style.color = 'var(--signal-alert-text)';
-                    feedback.textContent = msg;
-                }
-                showToast(msg, 'danger');
-            }
-        } catch (err) {
-            const msg = 'Erreur réseau : ' + err.message;
-            if (feedback) {
-                feedback.className = 'small mt-2 fw-medium';
-                feedback.style.color = 'var(--signal-alert-text)';
-                feedback.textContent = msg;
-            }
-            showToast(msg, 'danger');
-        } finally {
-            if (activeBtn) activeBtn.innerHTML = originalHtml;
-            if (btnOn) btnOn.disabled = false;
-            if (btnOff) btnOff.disabled = false;
-        }
-    };
-
-    function initLedButtons() {
-        document.querySelectorAll('[data-led-cmd]').forEach((btn) => {
-            btn.addEventListener('click', () => {
-                const cmd = btn.getAttribute('data-led-cmd');
-                if (cmd) window.sendLedCommand(cmd);
-            });
-        });
-    }
-
-    /* ----------------------------------------------------------------------
-       7. Theme-Aware & Live-Streaming Chart.js Engine (Anomaly Markers)
+       5. Charts (Temperature & Humidity with Window Selector)
        ---------------------------------------------------------------------- */
     const chartState = {
         labels: [],
         temps: [],
         hums: [],
-        tempMin: 20,
-        tempMax: 30,
+        aiPrediction: null,
+        tempMin: 2,
+        tempMax: 8,
         selectedDate: '',
         windowSize: 'all',
+        lastDt: null,
         tempChart: null,
-        humChart: null,
-        lastLiveIso: null
+        humChart: null
     };
 
-    function getWindowSlice() {
-        const len = chartState.labels.length;
+    function getSlice() {
         if (chartState.windowSize === 'all') {
-            return {
-                labels: chartState.labels.slice(),
-                temps: chartState.temps.slice(),
-                hums: chartState.hums.slice()
-            };
+            return { labels: chartState.labels, temps: chartState.temps, hums: chartState.hums };
         }
-        const n = parseInt(chartState.windowSize, 10) || len;
-        const start = Math.max(0, len - n);
+        const n = parseInt(chartState.windowSize, 10) || chartState.labels.length;
         return {
-            labels: chartState.labels.slice(start),
-            temps: chartState.temps.slice(start),
-            hums: chartState.hums.slice(start)
+            labels: chartState.labels.slice(-n),
+            temps: chartState.temps.slice(-n),
+            hums: chartState.hums.slice(-n)
         };
     }
 
-    function updateEmptyChartOverlays() {
-        const empty = chartState.labels.length === 0;
-        const tEmpty = document.getElementById('tempChartEmpty');
-        const hEmpty = document.getElementById('humChartEmpty');
-        if (tEmpty) tEmpty.classList.toggle('d-none', !empty);
-        if (hEmpty) hEmpty.classList.toggle('d-none', !empty);
-    }
-
-    function buildChartColors() {
-        return {
-            grid: cssVar('--chart-grid', 'rgba(148, 163, 184, 0.14)'),
-            tick: cssVar('--chart-tick', '#94a3b8'),
-            tooltipBg: cssVar('--chart-tooltip-bg', '#0b1120'),
-            tooltipText: cssVar('--chart-tooltip-text', '#f8fafc'),
-            tempLine: cssVar('--chart-temp-line', '#f97316'),
-            tempFill: cssVar('--chart-temp-fill', 'rgba(249, 115, 22, 0.16)'),
-            tempAnomaly: cssVar('--chart-temp-anomaly', '#ef4444'),
-            humLine: cssVar('--chart-hum-line', '#38bdf8'),
-            humFill: cssVar('--chart-hum-fill', 'rgba(56, 189, 248, 0.16)'),
-            okLine: cssVar('--signal-ok', '#22c55e')
-        };
-    }
-
-    function renderOrUpdateCharts(recreate) {
-        if (typeof window.Chart === 'undefined') return;
+    function renderCharts() {
         const tempCanvas = document.getElementById('temperatureChart');
         const humCanvas = document.getElementById('humidityChart');
-        if (!tempCanvas || !humCanvas) return;
+        const tempEmpty = document.getElementById('tempChartEmpty');
+        const humEmpty = document.getElementById('humChartEmpty');
+        if (!tempCanvas || !humCanvas || typeof Chart === 'undefined') return;
 
-        updateEmptyChartOverlays();
-        const slice = getWindowSlice();
-        const colors = buildChartColors();
-        const reducedMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        const hasData = chartState.labels.length > 0;
+        if (tempEmpty) tempEmpty.classList.toggle('d-none', hasData);
+        if (humEmpty) humEmpty.classList.toggle('d-none', hasData);
+        if (!hasData) return;
 
-        // Distinct anomaly marker styling (ui-ux-pro-max Anomaly Detection rule)
-        const pointColors = slice.temps.map((t) => {
-            if (t === null || t === undefined) return colors.tempLine;
-            return (t < chartState.tempMin || t > chartState.tempMax) ? colors.tempAnomaly : colors.tempLine;
-        });
-        const pointRadii = slice.temps.map((t) => {
-            if (t === null || t === undefined) return 0;
-            if (t < chartState.tempMin || t > chartState.tempMax) return 5.5;
-            return slice.labels.length > 40 ? 2 : 3;
-        });
-        const pointStyles = slice.temps.map((t) => {
-            if (t === null || t === undefined) return 'circle';
-            return (t < chartState.tempMin || t > chartState.tempMax) ? 'rectRot' : 'circle';
-        });
+        const slice = getSlice();
+        const ptRadius = slice.labels.length > 45 ? 1.5 : 3;
+        const p = getChartPalette();
+        const hasAi = Boolean(chartState.aiPrediction && chartState.aiPrediction.available);
+        const tempLabels = hasAi ? [...slice.labels, `+15m (${chartState.aiPrediction.horizon_time})`] : slice.labels;
+        const tempActual = hasAi ? [...slice.temps, null] : slice.temps;
+        const aiForecast = hasAi
+            ? [...slice.temps.map((_, i) => (i === slice.temps.length - 1 ? slice.temps[i] : null)), Number(chartState.aiPrediction.predicted_temp)]
+            : [];
+        const pointColors = tempActual.map((t) =>
+            t !== null && (t < chartState.tempMin || t > chartState.tempMax) ? p.errPt : p.okPt
+        );
 
-        if (recreate) {
-            if (chartState.tempChart) { chartState.tempChart.destroy(); chartState.tempChart = null; }
-            if (chartState.humChart) { chartState.humChart.destroy(); chartState.humChart = null; }
-        }
+        if (chartState.tempChart) {
+            chartState.tempChart.data.labels = tempLabels;
+            chartState.tempChart.data.datasets[0].data = tempActual;
+            chartState.tempChart.data.datasets[0].pointRadius = ptRadius;
+            chartState.tempChart.data.datasets[0].pointBackgroundColor = pointColors;
+            chartState.tempChart.data.datasets[0].pointBorderColor = pointColors;
+            chartState.tempChart.data.datasets[1].data = tempLabels.map(() => chartState.tempMax);
+            chartState.tempChart.data.datasets[2].data = tempLabels.map(() => chartState.tempMin);
+            if (chartState.tempChart.data.datasets[3]) {
+                chartState.tempChart.data.datasets[3].data = aiForecast;
+            }
+            chartState.tempChart.update('none');
 
-        if (chartState.tempChart && chartState.humChart) {
-            const tc = chartState.tempChart;
-            tc.data.labels = slice.labels;
-            tc.data.datasets[0].data = slice.temps;
-            tc.data.datasets[0].pointBackgroundColor = pointColors;
-            tc.data.datasets[0].pointBorderColor = pointColors;
-            tc.data.datasets[0].pointRadius = pointRadii;
-            tc.data.datasets[0].pointStyle = pointStyles;
-            tc.data.datasets[1].data = slice.labels.map(() => chartState.tempMax);
-            tc.data.datasets[2].data = slice.labels.map(() => chartState.tempMin);
-            tc.update(reducedMotion ? 'none' : undefined);
-
-            const hc = chartState.humChart;
-            hc.data.labels = slice.labels;
-            hc.data.datasets[0].data = slice.hums;
-            hc.data.datasets[0].pointRadius = slice.labels.length > 40 ? 2 : 3;
-            hc.update(reducedMotion ? 'none' : undefined);
+            chartState.humChart.data.labels = slice.labels;
+            chartState.humChart.data.datasets[0].data = slice.hums;
+            chartState.humChart.data.datasets[0].pointRadius = ptRadius;
+            chartState.humChart.update('none');
             return;
         }
 
-        window.Chart.defaults.font.family = "'Fira Sans', -apple-system, sans-serif";
-        window.Chart.defaults.color = colors.tick;
+        Chart.defaults.font.family = "'Inter', -apple-system, BlinkMacSystemFont, sans-serif";
+        Chart.defaults.color = p.text;
 
-        const ctxTemp = tempCanvas.getContext('2d');
-        const tempGrad = ctxTemp.createLinearGradient(0, 0, 0, 260);
-        tempGrad.addColorStop(0, colors.tempFill);
-        tempGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-
-        chartState.tempChart = new window.Chart(ctxTemp, {
-            type: 'line',
-            data: {
-                labels: slice.labels,
-                datasets: [
-                    {
-                        label: 'Température (°C)',
-                        data: slice.temps,
-                        borderColor: colors.tempLine,
-                        backgroundColor: tempGrad,
-                        tension: 0.32,
-                        borderWidth: 2.2,
-                        pointRadius: pointRadii,
-                        pointHoverRadius: 6.5,
-                        pointBackgroundColor: pointColors,
-                        pointBorderColor: pointColors,
-                        pointStyle: pointStyles,
-                        fill: true
-                    },
-                    {
-                        label: `Seuil Max (${chartState.tempMax}°C)`,
-                        data: slice.labels.map(() => chartState.tempMax),
-                        borderColor: 'rgba(239, 68, 68, 0.55)',
-                        borderDash: [5, 5],
-                        borderWidth: 1.3,
-                        pointRadius: 0,
-                        fill: false
-                    },
-                    {
-                        label: `Seuil Min (${chartState.tempMin}°C)`,
-                        data: slice.labels.map(() => chartState.tempMin),
-                        borderColor: 'rgba(56, 189, 248, 0.55)',
-                        borderDash: [5, 5],
-                        borderWidth: 1.3,
-                        pointRadius: 0,
-                        fill: false
-                    }
-                ]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                animation: reducedMotion ? false : { duration: 280 },
-                interaction: { mode: 'index', intersect: false },
-                plugins: {
-                    legend: {
-                        position: 'top',
-                        align: 'end',
-                        labels: { boxWidth: 10, usePointStyle: true, color: colors.tick, font: { size: 11, weight: '600' } }
-                    },
-                    tooltip: {
-                        backgroundColor: colors.tooltipBg,
-                        titleColor: colors.tooltipText,
-                        bodyColor: colors.tooltipText,
-                        borderColor: colors.grid,
-                        borderWidth: 1,
-                        padding: 10,
-                        cornerRadius: 8,
-                        titleFont: { family: "'Fira Code', monospace" },
-                        bodyFont: { family: "'Fira Code', monospace" }
-                    }
+        const baseOpts = {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                legend: {
+                    position: 'top',
+                    align: 'end',
+                    labels: { boxWidth: 10, usePointStyle: true, color: p.text, font: { size: 11 } }
                 },
-                scales: {
-                    x: {
-                        grid: { display: false },
-                        ticks: { maxTicksLimit: 8, color: colors.tick, font: { family: "'Fira Code', monospace", size: 10 } }
-                    },
-                    y: {
-                        grid: { color: colors.grid },
-                        ticks: { color: colors.tick, font: { family: "'Fira Code', monospace", size: 10 } }
-                    }
+                tooltip: {
+                    backgroundColor: p.tooltipBg,
+                    borderColor: p.tooltipBorder,
+                    borderWidth: 1,
+                    titleFont: { family: "'JetBrains Mono', monospace", size: 11 },
+                    bodyFont: { family: "'JetBrains Mono', monospace", size: 12 },
+                    padding: 10,
+                    cornerRadius: 6
+                }
+            },
+            scales: {
+                x: {
+                    grid: { display: false },
+                    ticks: { maxTicksLimit: 8, color: p.text, font: { family: "'JetBrains Mono', monospace", size: 10 } }
+                },
+                y: {
+                    grid: { color: p.grid },
+                    ticks: { color: p.text, font: { family: "'JetBrains Mono', monospace", size: 10 } }
                 }
             }
+        };
+
+        const tempDatasets = [
+            {
+                label: 'Température (°C)',
+                data: tempActual,
+                borderColor: p.tempLine,
+                backgroundColor: p.tempFill,
+                borderWidth: 2,
+                tension: 0.25,
+                pointRadius: ptRadius,
+                pointBackgroundColor: pointColors,
+                pointBorderColor: pointColors,
+                fill: true
+            },
+            {
+                label: `Seuil max (${chartState.tempMax}°C)`,
+                data: tempLabels.map(() => chartState.tempMax),
+                borderColor: p.maxLine,
+                borderDash: [4, 4],
+                borderWidth: 1,
+                pointRadius: 0,
+                fill: false
+            },
+            {
+                label: `Seuil min (${chartState.tempMin}°C)`,
+                data: tempLabels.map(() => chartState.tempMin),
+                borderColor: p.minLine,
+                borderDash: [4, 4],
+                borderWidth: 1,
+                pointRadius: 0,
+                fill: false
+            }
+        ];
+
+        if (hasAi) {
+            tempDatasets.push({
+                label: 'Prévision IA (+15 min)',
+                data: aiForecast,
+                borderColor: p.humLine,
+                borderDash: [6, 4],
+                borderWidth: 2,
+                pointRadius: 5,
+                pointBackgroundColor: p.humLine,
+                pointBorderColor: '#ffffff',
+                pointBorderWidth: 1.5,
+                fill: false,
+                spanGaps: true
+            });
+        }
+
+        chartState.tempChart = new Chart(tempCanvas.getContext('2d'), {
+            type: 'line',
+            data: {
+                labels: tempLabels,
+                datasets: tempDatasets
+            },
+            options: baseOpts
         });
 
-        const ctxHum = humCanvas.getContext('2d');
-        const humGrad = ctxHum.createLinearGradient(0, 0, 0, 260);
-        humGrad.addColorStop(0, colors.humFill);
-        humGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-
-        chartState.humChart = new window.Chart(ctxHum, {
+        chartState.humChart = new Chart(humCanvas.getContext('2d'), {
             type: 'line',
             data: {
                 labels: slice.labels,
                 datasets: [{
                     label: 'Humidité (%)',
                     data: slice.hums,
-                    borderColor: colors.humLine,
-                    backgroundColor: humGrad,
-                    tension: 0.32,
-                    borderWidth: 2.2,
-                    pointRadius: slice.labels.length > 40 ? 2 : 3,
-                    pointHoverRadius: 6,
-                    pointBackgroundColor: colors.humLine,
+                    borderColor: p.humLine,
+                    backgroundColor: p.humFill,
+                    borderWidth: 2,
+                    tension: 0.25,
+                    pointRadius: ptRadius,
+                    pointBackgroundColor: p.humLine,
                     fill: true
                 }]
             },
             options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                animation: reducedMotion ? false : { duration: 280 },
-                interaction: { mode: 'index', intersect: false },
-                plugins: {
-                    legend: {
-                        position: 'top',
-                        align: 'end',
-                        labels: { boxWidth: 10, usePointStyle: true, color: colors.tick, font: { size: 11, weight: '600' } }
-                    },
-                    tooltip: {
-                        backgroundColor: colors.tooltipBg,
-                        titleColor: colors.tooltipText,
-                        bodyColor: colors.tooltipText,
-                        borderColor: colors.grid,
-                        borderWidth: 1,
-                        padding: 10,
-                        cornerRadius: 8,
-                        titleFont: { family: "'Fira Code', monospace" },
-                        bodyFont: { family: "'Fira Code', monospace" }
-                    }
-                },
+                ...baseOpts,
                 scales: {
-                    x: {
-                        grid: { display: false },
-                        ticks: { maxTicksLimit: 8, color: colors.tick, font: { family: "'Fira Code', monospace", size: 10 } }
-                    },
-                    y: {
-                        min: 0,
-                        max: 100,
-                        grid: { color: colors.grid },
-                        ticks: { color: colors.tick, font: { family: "'Fira Code', monospace", size: 10 } }
-                    }
+                    ...baseOpts.scales,
+                    y: { ...baseOpts.scales.y, min: 0, max: 100 }
                 }
             }
         });
     }
 
     function initCharts() {
-        const payloadEl = document.getElementById('tpChartPayload');
-        if (!payloadEl) return;
-
+        const el = document.getElementById('chartPayload');
+        if (!el) return;
         try {
-            const payload = JSON.parse(payloadEl.textContent);
-            chartState.labels = Array.isArray(payload.labels) ? payload.labels : [];
-            chartState.temps = Array.isArray(payload.temps) ? payload.temps : [];
-            chartState.hums = Array.isArray(payload.hums) ? payload.hums : [];
-            chartState.tempMin = parseFloat(String(payload.tempMin).replace(',', '.')) || 20;
-            chartState.tempMax = parseFloat(String(payload.tempMax).replace(',', '.')) || 30;
-            chartState.selectedDate = payload.selectedDate || '';
+            const p = JSON.parse(el.textContent);
+            chartState.labels = Array.isArray(p.labels) ? p.labels : [];
+            chartState.temps = Array.isArray(p.temps) ? p.temps : [];
+            chartState.hums = Array.isArray(p.hums) ? p.hums : [];
+            chartState.aiPrediction = p.aiPrediction || null;
+            chartState.tempMin = parseFloat(String(p.tempMin).replace(',', '.')) || 2;
+            chartState.tempMax = parseFloat(String(p.tempMax).replace(',', '.')) || 8;
+            chartState.selectedDate = p.selectedDate || '';
         } catch (_) {
             return;
         }
+        renderCharts();
 
-        renderOrUpdateCharts(true);
-
-        themeListeners.push(() => {
-            renderOrUpdateCharts(true);
-        });
-
-        const winGroup = document.querySelector('[data-chart-window]');
-        if (winGroup) {
-            const buttons = winGroup.querySelectorAll('[data-window]');
-            buttons.forEach((btn) => {
-                btn.addEventListener('click', () => {
-                    buttons.forEach((b) => b.classList.remove('active'));
-                    btn.classList.add('active');
-                    chartState.windowSize = btn.getAttribute('data-window') || 'all';
-                    renderOrUpdateCharts(false);
-                });
+        document.querySelectorAll('[data-chart-window] [data-window]').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                document.querySelectorAll('[data-chart-window] [data-window]').forEach((b) => b.classList.remove('active'));
+                btn.classList.add('active');
+                chartState.windowSize = btn.dataset.window || 'all';
+                renderCharts();
             });
-        }
-    }
-
-    function appendLiveChartPoint(data) {
-        if (!data || !data.dt || data.temp === null || data.temp === undefined) return;
-        if (chartState.lastLiveIso === data.dt) return;
-
-        const dtObj = new Date(data.dt);
-        if (Number.isNaN(dtObj.getTime())) return;
-
-        // Si une nouvelle mesure arrive pour une date plus récente (ex: aujourd'hui), bascule le graphique en direct
-        const apiDateUtc = dtObj.toISOString().slice(0, 10);
-        if (chartState.selectedDate && apiDateUtc > chartState.selectedDate) {
-            chartState.selectedDate = apiDateUtc;
-            chartState.labels = [];
-            chartState.temps = [];
-            chartState.hums = [];
-        } else if (chartState.selectedDate && apiDateUtc !== chartState.selectedDate) {
-            return;
-        }
-
-        const hh = String(dtObj.getUTCHours()).padStart(2, '0');
-        const mm = String(dtObj.getUTCMinutes()).padStart(2, '0');
-        const ss = String(dtObj.getUTCSeconds()).padStart(2, '0');
-        const label = `${hh}:${mm}:${ss}`;
-
-        chartState.lastLiveIso = data.dt;
-        if (chartState.labels[chartState.labels.length - 1] === label) return;
-
-        chartState.labels.push(label);
-        chartState.temps.push(Number(Number(data.temp).toFixed(1)));
-        chartState.hums.push(data.hum !== null && data.hum !== undefined ? Number(Number(data.hum).toFixed(1)) : null);
-
-        if (chartState.labels.length > 120) {
-            chartState.labels.shift();
-            chartState.temps.shift();
-            chartState.hums.shift();
-        }
-        renderOrUpdateCharts(false);
+        });
     }
 
     /* ----------------------------------------------------------------------
-       8. Live Telemetry Sync (/api/dashboard-data/)
+       6. Live Telemetry Sync (10s)
        ---------------------------------------------------------------------- */
-    function updateSignalAndIncidentUI(data) {
-        const isDelayed = Boolean(data.is_delayed);
-        const signalDot = document.getElementById('signalStatusDot');
-        const signalText = document.getElementById('signalStatusText');
-        const freshnessText = document.getElementById('freshnessText');
-        const sideDot = document.getElementById('sidebarNodeDot');
-        const sideText = document.getElementById('sidebarNodeText');
-        const sideBadge = document.getElementById('sidebarNodeBadge');
-
-        if (signalDot) signalDot.className = `tp-status-dot ${isDelayed ? 'delayed' : 'online'}`;
-        if (sideDot) sideDot.className = `tp-status-dot ${isDelayed ? 'delayed' : 'online'}`;
-        if (sideText) sideText.textContent = isDelayed ? 'RETARD' : 'EN LIGNE';
-        if (sideBadge) sideBadge.className = `tp-node-status-text ${isDelayed ? 'is-delayed' : 'is-online'}`;
-
-        if (signalText) {
-            if (isDelayed && data.minutes_since !== null) {
-                signalText.textContent = `Retard signal (${data.minutes_since} min)`;
-            } else if (data.dt) {
-                const t = new Date(data.dt);
-                const hh = String(t.getUTCHours()).padStart(2, '0');
-                const mm = String(t.getUTCMinutes()).padStart(2, '0');
-                const ss = String(t.getUTCSeconds()).padStart(2, '0');
-                signalText.textContent = `Signal actif · ${hh}:${mm}:${ss}`;
-            }
-        }
-
-        if (freshnessText && data.minutes_since !== null && data.minutes_since !== undefined) {
-            freshnessText.textContent = isDelayed
-                ? `Retard critique : dernière donnée reçue il y a ${data.minutes_since} min (> 20 min max)`
-                : `Donnée conforme reçue il y a ${data.minutes_since} min`;
-        }
-
-        // Active Incident Banner, KPI Card & Sidebar Counter
-        const inc = data.active_incident;
-        const banner = document.getElementById('liveIncidentBanner');
-        const bannerTitle = document.getElementById('bannerIncidentTitle');
-        const bannerMeta = document.getElementById('bannerIncidentMeta');
-        const sideCount = document.getElementById('sidebarIncidentCount');
-        const kpiCard = document.getElementById('kpiIncidentCard');
-        const kpiVal = document.getElementById('kpiIncidentValue');
-        const kpiNote = document.getElementById('kpiIncidentNote');
-
-        const openCount = typeof data.open_incidents_count === 'number' ? data.open_incidents_count : (inc ? 1 : 0);
-        if (inc) {
-            if (banner) banner.classList.remove('d-none');
-            if (bannerTitle) bannerTitle.textContent = `Incident #${inc.id} — ${inc.compteur_alertes} alerte(s)`;
-            if (bannerMeta) bannerMeta.textContent = `Max ${Number(inc.temp_max).toFixed(1)}°C · Durée ${inc.duree}`;
-            if (sideCount) {
-                sideCount.textContent = String(openCount);
-                sideCount.classList.remove('d-none');
-            }
-            if (kpiCard) kpiCard.classList.add('is-incident');
-            if (kpiVal) {
-                kpiVal.textContent = String(openCount);
-                kpiVal.style.color = 'var(--signal-alert-text)';
-            }
-            if (kpiNote) {
-                kpiNote.innerHTML = `<span>Incident #${inc.id} en cours</span><a href="/incidents/" class="fw-semibold text-decoration-none" style="color: var(--signal-alert-text);">Acquitter &rarr;</a>`;
-            }
-        } else {
-            if (banner) banner.classList.add('d-none');
-            if (sideCount) sideCount.classList.add('d-none');
-            if (kpiCard) kpiCard.classList.remove('is-incident');
-            if (kpiVal) {
-                kpiVal.textContent = '0';
-                kpiVal.style.color = 'var(--signal-ok-text)';
-            }
-            if (kpiNote) {
-                kpiNote.innerHTML = '<span>Aucune anomalie en cours</span>';
-            }
-        }
-    }
-
-    function initLiveTelemetry() {
-        const liveToggle = document.getElementById('tpLiveToggle');
-        const liveLabel = document.getElementById('tpLiveLabel');
+    function initLiveSync() {
+        const toggle = document.getElementById('ccLiveToggle');
+        const label = document.getElementById('ccLiveLabel');
+        const dot = document.getElementById('ccLiveDot');
         const tempEl = document.getElementById('kpiTempValue');
         const humEl = document.getElementById('kpiHumValue');
         const tempBadge = document.getElementById('kpiTempBadge');
-        const lastSyncEl = document.getElementById('tpLastSyncTime');
+        const openEl = document.getElementById('kpiOpenIncidents');
+        const closedEl = document.getElementById('kpiClosedIncidents');
+        const syncTimeEl = document.getElementById('lastSyncTime');
 
         if (!tempEl && !humEl) return;
 
-        let isLive = true;
+        let active = true;
+        if (tempEl) {
+            updateRangeNeedle(
+                parseFloat(tempEl.dataset.temp),
+                parseFloat(tempEl.dataset.min),
+                parseFloat(tempEl.dataset.max)
+            );
+        }
 
-        if (liveToggle) {
-            liveToggle.addEventListener('click', () => {
-                isLive = !isLive;
-                liveToggle.classList.toggle('paused', !isLive);
-                liveToggle.setAttribute('aria-pressed', String(isLive));
-                if (liveLabel) liveLabel.textContent = isLive ? 'LIVE · 10s' : 'PAUSE';
-                showToast(
-                    isLive ? 'Télémétrie temps réel activée (10s).' : 'Télémétrie temps réel mise en pause.',
-                    'info'
-                );
-                announceStatus(isLive ? 'Télémétrie en direct activée' : 'Télémétrie en pause');
+        if (toggle) {
+            toggle.addEventListener('click', () => {
+                active = !active;
+                if (label) label.textContent = active ? 'Auto 10s' : 'En pause';
+                if (dot) dot.className = 'cc-dot ' + (active ? 'ok' : 'muted');
             });
         }
 
         async function poll() {
-            if (!isLive || document.hidden) return;
+            if (!active || document.hidden) return;
             try {
                 const res = await fetch('/api/dashboard-data/', { headers: { 'Accept': 'application/json' } });
                 if (!res.ok) return;
                 const data = await res.json();
 
-                if (data.led_state) updateLedUI(data.led_state);
-                updateSignalAndIncidentUI(data);
+                if (data.ai_prediction) updateAiPredictionUI(data.ai_prediction);
 
                 if (data.temp !== null && data.temp !== undefined && tempEl) {
-                    const numTemp = Number(data.temp);
-                    const formatted = numTemp.toFixed(1);
-                    const isNormal = Boolean(data.is_normal);
-                    if (tempEl.textContent.trim() !== formatted) {
-                        tempEl.textContent = formatted;
-                        tempEl.classList.remove('tp-flash-update');
-                        void tempEl.offsetWidth;
-                        tempEl.classList.add('tp-flash-update');
-                    }
-                    tempEl.className = `tp-big-number ${isNormal ? 'is-ok' : 'is-alert'}`;
-                    const min = parseFloat(String(tempEl.dataset.min || '').replace(',', '.'));
-                    const max = parseFloat(String(tempEl.dataset.max || '').replace(',', '.'));
-                    updateThermalGauge(numTemp, min, max);
-
+                    const num = Number(data.temp);
+                    tempEl.textContent = num.toFixed(1);
+                    tempEl.className = 'cc-temp-big ' + (data.is_normal ? 'is-ok' : 'is-alert');
+                    updateRangeNeedle(num, parseFloat(tempEl.dataset.min), parseFloat(tempEl.dataset.max));
                     if (tempBadge) {
-                        tempBadge.className = isNormal ? 'tp-chip ok' : 'tp-chip alert';
-                        tempBadge.innerHTML = isNormal
-                            ? '<i class="fa-solid fa-check" aria-hidden="true"></i> Conforme'
-                            : '<i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Hors norme';
+                        tempBadge.className = data.is_normal ? 'cc-badge ok' : 'cc-badge err';
+                        tempBadge.textContent = data.is_normal ? 'Conforme' : 'Hors plage';
                     }
                 }
 
                 if (data.hum !== null && data.hum !== undefined && humEl) {
-                    const numHum = Number(data.hum);
-                    const formattedHum = numHum.toFixed(1);
-                    if (humEl.textContent.trim() !== formattedHum) {
-                        humEl.textContent = formattedHum;
-                        humEl.classList.remove('tp-flash-update');
-                        void humEl.offsetWidth;
-                        humEl.classList.add('tp-flash-update');
+                    humEl.textContent = Number(data.hum).toFixed(1);
+                }
+
+                if (typeof data.open_incidents_count === 'number' && openEl) {
+                    openEl.textContent = String(data.open_incidents_count);
+                }
+                if (typeof data.closed_incidents_count === 'number' && closedEl) {
+                    closedEl.textContent = String(data.closed_incidents_count);
+                }
+
+                if (data.dt && data.dt !== chartState.lastDt && data.temp !== null) {
+                    const dtObj = new Date(data.dt);
+                    if (!Number.isNaN(dtObj.getTime())) {
+                        const apiDate = dtObj.toISOString().slice(0, 10);
+                        if (chartState.selectedDate && apiDate > chartState.selectedDate) {
+                            chartState.selectedDate = apiDate;
+                            chartState.labels = [];
+                            chartState.temps = [];
+                            chartState.hums = [];
+                        }
+                        if (!chartState.selectedDate || apiDate === chartState.selectedDate) {
+                            const lbl = dtObj.toISOString().slice(11, 19);
+                            if (chartState.labels[chartState.labels.length - 1] !== lbl) {
+                                chartState.labels.push(lbl);
+                                chartState.temps.push(Number(data.temp));
+                                chartState.hums.push(data.hum !== null ? Number(data.hum) : null);
+                                if (chartState.labels.length > 100) {
+                                    chartState.labels.shift();
+                                    chartState.temps.shift();
+                                    chartState.hums.shift();
+                                }
+                                renderCharts();
+                            }
+                        }
+                        chartState.lastDt = data.dt;
                     }
-                    updateHumidityBar(numHum);
                 }
 
-                appendLiveChartPoint(data);
-
-                if (lastSyncEl) {
-                    lastSyncEl.textContent = new Date().toLocaleTimeString('fr-FR');
-                }
-            } catch (_) {
-                // Silent retry on next polling cycle
-            }
+                if (syncTimeEl) syncTimeEl.textContent = new Date().toLocaleTimeString('fr-FR');
+            } catch (_) {}
         }
 
-        if (lastSyncEl) {
-            lastSyncEl.textContent = new Date().toLocaleTimeString('fr-FR');
-        }
         window.setInterval(poll, 10000);
     }
 
     /* ----------------------------------------------------------------------
-       9. Unified Table Filtering (Status + Search + Interactive 24h Heatmap)
+       7. Dense Table Filters, Search, Load More Pagination & Deviations
        ---------------------------------------------------------------------- */
-    function initFiltersAndHeatmap() {
-        // Generic segmented filter (works for both #readingsTable and #incidentsTable)
-        document.querySelectorAll('[data-filter-target]').forEach((group) => {
-            const selector = group.getAttribute('data-filter-target');
-            if (selector === '#readingsTable') return; // handled by combined filter below
-            const rows = document.querySelectorAll(selector + ' tbody tr[data-status]');
-            const btns = group.querySelectorAll('[data-filter]');
+    function initTableTools() {
+        const readingsTable = document.getElementById('readingsTable');
+        if (readingsTable) {
+            const allRows = Array.from(readingsTable.querySelectorAll('tbody tr[data-status]'));
+            const searchInput = document.getElementById('readingsSearch');
+            const loadMoreBtn = document.getElementById('readingsLoadMore');
+            const countLabel = document.getElementById('readingsVisibleCount');
+            let currentFilter = 'all';
+            let limit = 15;
 
-            btns.forEach((btn) => {
+            function applyReadingsView() {
+                const q = searchInput ? searchInput.value.trim().toLowerCase() : '';
+                const matched = allRows.filter((row) => {
+                    const okFilter = currentFilter === 'all' || row.dataset.status === currentFilter;
+                    const okQuery = !q || row.textContent.toLowerCase().includes(q);
+                    return okFilter && okQuery;
+                });
+
+                allRows.forEach((row) => { row.style.display = 'none'; });
+                const shown = matched.slice(0, limit);
+                shown.forEach((row) => { row.style.display = ''; });
+
+                if (countLabel) {
+                    countLabel.textContent = `${shown.length} sur ${matched.length}`;
+                }
+                if (loadMoreBtn) {
+                    const remaining = matched.length - shown.length;
+                    loadMoreBtn.classList.toggle('d-none', remaining <= 0);
+                    loadMoreBtn.textContent = `Afficher plus (${remaining} restantes)`;
+                }
+            }
+
+            document.querySelectorAll('[data-filter-target="#readingsTable"] [data-filter]').forEach((btn) => {
                 btn.addEventListener('click', () => {
-                    const val = btn.getAttribute('data-filter');
-                    btns.forEach((b) => b.classList.remove('active'));
+                    document.querySelectorAll('[data-filter-target="#readingsTable"] [data-filter]').forEach((b) => b.classList.remove('active'));
+                    btn.classList.add('active');
+                    currentFilter = btn.dataset.filter || 'all';
+                    limit = 15;
+                    applyReadingsView();
+                });
+            });
+
+            if (searchInput) {
+                searchInput.addEventListener('input', () => {
+                    limit = 15;
+                    applyReadingsView();
+                });
+            }
+
+            if (loadMoreBtn) {
+                loadMoreBtn.addEventListener('click', () => {
+                    limit += 20;
+                    applyReadingsView();
+                });
+            }
+
+            applyReadingsView();
+        }
+
+        // Incidents table filter
+        document.querySelectorAll('[data-filter-target="#incidentsTable"]').forEach((group) => {
+            const rows = document.querySelectorAll('#incidentsTable tbody tr[data-status]');
+            const buttons = group.querySelectorAll('[data-filter]');
+            buttons.forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    const f = btn.dataset.filter;
+                    buttons.forEach((b) => b.classList.remove('active'));
                     btn.classList.add('active');
                     rows.forEach((row) => {
-                        row.style.display = (val === 'all' || row.getAttribute('data-status') === val) ? '' : 'none';
+                        row.style.display = (f === 'all' || row.dataset.status === f) ? '' : 'none';
                     });
                 });
             });
         });
 
-        // Combined Readings Table filter (Status + Hour Heatmap + Text Search)
-        const table = document.getElementById('readingsTable');
-        if (!table) return;
+        // Users table search + category/status filter (Admin console)
+        const usersTable = document.getElementById('usersTable');
+        if (usersTable) {
+            const rows = Array.from(usersTable.querySelectorAll('tbody tr[data-category]'));
+            const searchInput = document.getElementById('usersSearch');
+            const filterBtns = document.querySelectorAll('[data-filter-target="#usersTable"] [data-filter]');
+            let currentFilter = 'all';
 
-        const rows = Array.from(table.querySelectorAll('tbody tr[data-status]'));
-        const statusGroup = document.querySelector('[data-filter-target="#readingsTable"]');
-        const statusBtns = statusGroup ? statusGroup.querySelectorAll('[data-filter]') : [];
-        const searchInput = document.getElementById('readingsSearch');
-        const hourBtns = document.querySelectorAll('[data-hour-filter]');
-        const hourBadge = document.getElementById('activeHourBadge');
-        const hourLabel = document.getElementById('activeHourLabel');
-        const clearHourBtn = document.getElementById('clearHourFilter');
-        const visibleCountEl = document.getElementById('visibleRowsCount');
-
-        const state = { status: 'all', hour: null, query: '' };
-
-        function applyReadingsFilter() {
-            let visible = 0;
-            rows.forEach((row) => {
-                const matchStatus = state.status === 'all' || row.getAttribute('data-status') === state.status;
-                const matchHour = !state.hour || row.getAttribute('data-hour') === state.hour;
-                const matchQuery = !state.query || row.textContent.toLowerCase().includes(state.query);
-                const show = matchStatus && matchHour && matchQuery;
-                row.style.display = show ? '' : 'none';
-                if (show) visible++;
-            });
-
-            if (visibleCountEl) visibleCountEl.textContent = String(visible);
-        }
-
-        statusBtns.forEach((btn) => {
-            btn.addEventListener('click', () => {
-                state.status = btn.getAttribute('data-filter') || 'all';
-                statusBtns.forEach((b) => b.classList.remove('active'));
-                btn.classList.add('active');
-                applyReadingsFilter();
-            });
-        });
-
-        if (searchInput) {
-            searchInput.addEventListener('input', () => {
-                state.query = searchInput.value.trim().toLowerCase();
-                applyReadingsFilter();
-            });
-        }
-
-        function setHourFilter(hour) {
-            state.hour = state.hour === hour ? null : hour;
-            hourBtns.forEach((b) => {
-                const selected = b.getAttribute('data-hour-filter') === state.hour;
-                b.classList.toggle('is-selected', selected);
-                b.setAttribute('aria-pressed', String(selected));
-            });
-
-            if (hourBadge && hourLabel) {
-                if (state.hour) {
-                    const nextH = String(Number(state.hour) + 1).padStart(2, '0');
-                    hourLabel.textContent = `Créneau ${state.hour}h–${nextH}h`;
-                    hourBadge.classList.remove('d-none');
-                } else {
-                    hourBadge.classList.add('d-none');
-                }
+            function applyUsersFilter() {
+                const q = searchInput ? searchInput.value.trim().toLowerCase() : '';
+                rows.forEach((row) => {
+                    const cat = row.dataset.category || '';
+                    const activeState = row.dataset.active || 'active';
+                    let matchFilter = true;
+                    if (currentFilter === 'operator') {
+                        matchFilter = cat === 'operator';
+                    } else if (currentFilter === 'admin') {
+                        matchFilter = cat === 'admin';
+                    } else if (currentFilter === 'inactive') {
+                        matchFilter = activeState === 'inactive';
+                    }
+                    const matchQuery = !q || row.textContent.toLowerCase().includes(q);
+                    row.style.display = (matchFilter && matchQuery) ? '' : 'none';
+                });
             }
-            applyReadingsFilter();
+
+            filterBtns.forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    filterBtns.forEach((b) => b.classList.remove('active'));
+                    btn.classList.add('active');
+                    currentFilter = btn.dataset.filter || 'all';
+                    applyUsersFilter();
+                });
+            });
+
+            if (searchInput) {
+                searchInput.addEventListener('input', applyUsersFilter);
+            }
         }
 
-        hourBtns.forEach((btn) => {
-            btn.addEventListener('click', () => {
-                setHourFilter(btn.getAttribute('data-hour-filter'));
-                const logSection = document.getElementById('logSection');
-                if (state.hour && logSection) {
-                    logSection.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+        // Loading state on modal forms without confirmation interception
+        document.querySelectorAll('.modal form:not([data-confirm-message])').forEach((form) => {
+            form.addEventListener('submit', () => {
+                if (!form.checkValidity()) return;
+                const btn = form.querySelector('button[type="submit"]');
+                if (btn && !btn.disabled) {
+                    btn.disabled = true;
+                    btn.textContent = 'Enregistrement...';
                 }
             });
         });
 
-        if (clearHourBtn) {
-            clearHourBtn.addEventListener('click', () => setHourFilter(null));
-        }
-    }
-
-    /* ----------------------------------------------------------------------
-       10. Dynamic Deviations, Chat Modals & Form Loading Feedback
-       ---------------------------------------------------------------------- */
-    function initDeviations() {
+        // Exact deviation values
         document.querySelectorAll('[data-temp-deviation]').forEach((el) => {
-            const temp = parseFloat(String(el.dataset.temp || '').replace(',', '.'));
-            const min = parseFloat(String(el.dataset.min || '').replace(',', '.'));
-            const max = parseFloat(String(el.dataset.max || '').replace(',', '.'));
+            const temp = parseFloat(el.dataset.temp);
+            const min = parseFloat(el.dataset.min);
+            const max = parseFloat(el.dataset.max);
             if (Number.isNaN(temp) || Number.isNaN(min) || Number.isNaN(max)) return;
-
             if (temp > max) {
                 el.textContent = `+${(temp - max).toFixed(1)} °C`;
-                el.style.color = 'var(--signal-alert-text)';
+                el.style.color = 'var(--cc-err)';
                 el.style.fontWeight = '600';
             } else if (temp < min) {
                 el.textContent = `${(temp - min).toFixed(1)} °C`;
-                el.style.color = 'var(--signal-hum-text)';
+                el.style.color = 'var(--cc-info)';
                 el.style.fontWeight = '600';
             } else {
                 el.textContent = '0.0 °C';
-                el.style.color = 'var(--ink-faint)';
+                el.style.color = 'var(--cc-ink-3)';
             }
         });
-    }
 
-    function initChatModals() {
-        document.querySelectorAll('.modal').forEach((modalEl) => {
-            modalEl.addEventListener('shown.bs.modal', () => {
-                const thread = modalEl.querySelector('.tp-thread');
+        // Chat modal auto-scroll
+        document.querySelectorAll('.modal').forEach((m) => {
+            m.addEventListener('shown.bs.modal', () => {
+                const thread = m.querySelector('.cc-thread');
                 if (thread) thread.scrollTop = thread.scrollHeight;
             });
         });
     }
 
-    function initFormLoadingStates() {
-        document.querySelectorAll('form[data-loading-form]').forEach((form) => {
-            form.addEventListener('submit', () => {
-                const btn = form.querySelector('button[type="submit"]');
-                if (btn && !btn.disabled) {
-                    btn.disabled = true;
-                    btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin" aria-hidden="true"></i> Traitement...';
-                }
+    /* ----------------------------------------------------------------------
+       8. Microsoft Teams-Style Live Team Chat (/chat/)
+       ---------------------------------------------------------------------- */
+    function escapeHtml(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    }
+
+    function initTeamsChat() {
+        const feed = document.getElementById('teamsFeed');
+        const channelList = document.getElementById('chatChannelList');
+
+        // Channel search & open/closed filter
+        if (channelList) {
+            const items = Array.from(channelList.querySelectorAll('.cc-teams-channel'));
+            const search = document.getElementById('chatChannelSearch');
+            const filterBtns = document.querySelectorAll('[data-chat-channel-filter] [data-filter]');
+            let activeFilter = 'all';
+
+            function applyChannels() {
+                const q = search ? search.value.trim().toLowerCase() : '';
+                items.forEach((el) => {
+                    const st = el.dataset.state || '';
+                    const hay = (el.dataset.search || el.textContent || '').toLowerCase();
+                    const okF = activeFilter === 'all' || st === activeFilter;
+                    const okQ = !q || hay.includes(q);
+                    el.style.display = (okF && okQ) ? '' : 'none';
+                });
+            }
+
+            filterBtns.forEach((btn) => {
+                btn.addEventListener('click', () => {
+                    filterBtns.forEach((b) => b.classList.remove('active'));
+                    btn.classList.add('active');
+                    activeFilter = btn.dataset.filter || 'all';
+                    applyChannels();
+                });
+            });
+            if (search) search.addEventListener('input', applyChannels);
+        }
+
+        if (!feed) return;
+
+        feed.scrollTop = feed.scrollHeight;
+        let lastId = parseInt(feed.dataset.lastId || '0', 10) || 0;
+        const pollUrl = feed.dataset.pollUrl;
+        const postUrl = feed.dataset.postUrl;
+        const form = document.getElementById('teamsChatForm');
+        const input = document.getElementById('teamsChatInput');
+        const sendBtn = document.getElementById('teamsChatSend');
+        const syncLbl = document.getElementById('teamsSyncStatus');
+
+        function appendMessage(m) {
+            if (!m || !m.id || feed.querySelector(`[data-msg-id="${m.id}"]`)) return;
+            const empty = document.getElementById('teamsEmptyState');
+            if (empty) empty.remove();
+
+            let html = '';
+            if (m.is_system) {
+                html = `
+                    <div class="cc-teams-sys" data-msg-id="${m.id}">
+                        <span class="cc-teams-sys-icon" aria-hidden="true">
+                            <svg class="cc-icon cc-icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                        </span>
+                        <div class="flex-grow-1">
+                            <div class="d-flex align-items-center justify-content-between gap-2">
+                                <strong style="font-size: 12px;">Système ColdChain</strong>
+                                <span class="mono" style="font-size: 11px; opacity: 0.78;">${escapeHtml(m.full_dt)}</span>
+                            </div>
+                            <div style="font-size: 12.5px; margin-top: 2px;">${escapeHtml(m.message)}</div>
+                        </div>
+                    </div>`;
+            } else {
+                const roleLower = escapeHtml((m.role_code || 'operator').toLowerCase());
+                const ackTag = m.is_ack ? '<span class="cc-badge ok" style="font-size: 10.5px; padding: 1px 6px;">Acquittement officiel</span>' : '';
+                html = `
+                    <article class="cc-teams-msg ${m.is_mine ? 'is-mine' : ''} ${m.is_ack ? 'is-ack' : ''}" data-msg-id="${m.id}">
+                        <span class="cc-teams-avatar role-${roleLower}" aria-hidden="true">${escapeHtml(m.initials)}</span>
+                        <div class="cc-teams-bubble">
+                            <div class="cc-teams-meta">
+                                <strong class="cc-teams-author">${escapeHtml(m.auteur)}</strong>
+                                <span class="cc-role-tag role-${roleLower} mono">${escapeHtml(m.role_code)}</span>
+                                ${ackTag}
+                                <span class="cc-teams-time mono">${escapeHtml(m.date_str)} · ${escapeHtml(m.time_str)}</span>
+                            </div>
+                            <div class="cc-teams-body">${escapeHtml(m.message)}</div>
+                        </div>
+                    </article>`;
+            }
+
+            feed.insertAdjacentHTML('beforeend', html);
+            feed.scrollTop = feed.scrollHeight;
+            if (m.id > lastId) lastId = m.id;
+        }
+
+        // Quick-reply chips
+        document.querySelectorAll('[data-quick-msg]').forEach((chip) => {
+            chip.addEventListener('click', () => {
+                if (!input) return;
+                input.value = chip.dataset.quickMsg || '';
+                input.focus();
+                input.style.height = 'auto';
+                input.style.height = Math.min(input.scrollHeight, 110) + 'px';
             });
         });
+
+        if (input) {
+            input.addEventListener('input', () => {
+                input.style.height = 'auto';
+                input.style.height = Math.min(input.scrollHeight, 110) + 'px';
+            });
+            input.addEventListener('keydown', (e) => {
+                if (e.key === 'Enter' && !e.shiftKey) {
+                    e.preventDefault();
+                    if (form) form.requestSubmit ? form.requestSubmit() : form.submit();
+                }
+            });
+        }
+
+        if (form && postUrl) {
+            form.addEventListener('submit', async (e) => {
+                e.preventDefault();
+                const text = input ? input.value.trim() : '';
+                if (!text) return;
+
+                if (sendBtn) sendBtn.disabled = true;
+                try {
+                    const res = await fetch(postUrl, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRFToken': getCsrfToken(),
+                            'X-Requested-With': 'XMLHttpRequest',
+                            'Accept': 'application/json'
+                        },
+                        body: JSON.stringify({ message: text })
+                    });
+                    const data = await res.json();
+                    if (res.ok && data.ok && data.message) {
+                        appendMessage(data.message);
+                        if (input) {
+                            input.value = '';
+                            input.style.height = 'auto';
+                            input.focus();
+                        }
+                    } else {
+                        showToast(data.error || "Erreur lors de l'envoi du message.", 'err');
+                    }
+                } catch (err) {
+                    showToast('Connexion interrompue : ' + err.message, 'err');
+                } finally {
+                    if (sendBtn) sendBtn.disabled = false;
+                }
+            });
+        }
+
+        // Live 5s polling for team messages
+        if (pollUrl) {
+            window.setInterval(async () => {
+                if (document.hidden) return;
+                try {
+                    const res = await fetch(`${pollUrl}?after_id=${lastId}`, { headers: { 'Accept': 'application/json' } });
+                    if (!res.ok) return;
+                    const data = await res.json();
+                    if (data.ok && Array.isArray(data.messages)) {
+                        data.messages.forEach(appendMessage);
+                    }
+                    if (syncLbl) syncLbl.textContent = 'Synchro ' + new Date().toLocaleTimeString('fr-FR');
+                } catch (_) {}
+            }, 5000);
+        }
     }
 
     document.addEventListener('DOMContentLoaded', () => {
         initThemeToggle();
-        initSidebarDrawer();
-        initCopyButtons();
-        initInstrumentGauges();
-        initLedButtons();
+        initSidebar();
+        initConfirmForms();
         initCharts();
-        initLiveTelemetry();
-        initFiltersAndHeatmap();
-        initDeviations();
-        initChatModals();
-        initFormLoadingStates();
+        initLiveSync();
+        initTableTools();
+        initTeamsChat();
     });
 })();

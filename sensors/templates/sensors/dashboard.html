@@ -1,298 +1,220 @@
 {% extends "sensors/base.html" %}
 
-{% block title %}Tableau de bord — ThermoPulse IoT{% endblock %}
-{% block topbar_title %}Tableau de bord · Télémétrie Live{% endblock %}
+{% block title %}Tableau de bord — ColdChain{% endblock %}
+{% block topbar_title %}Tableau de bord{% endblock %}
 
 {% block content %}
-<!-- 1. EN-TÊTE OPÉRATIONNEL + PROFIL UTILISATEUR (MISSION 2) -->
-<div class="tp-page-head">
+<!-- En-tête de page -->
+<div class="cc-page-head">
     <div>
-        <div class="tp-eyebrow">
-            Bonjour {{ request.user.first_name|default:request.user.username }}
-            {% if profil %} · {{ profil.get_role_display }} ({{ profil.role }}){% endif %}
-            · Plage conforme {{ temp_min }}°C – {{ temp_max }}°C
-        </div>
-        <h1 class="tp-h1">Supervision Cold Chain &amp; Contrôle MQTT</h1>
-        <p class="tp-lead">Télémétrie temps réel DHT11, diagnostic matériel ESP8266, pilotage LED distant et journal analytique.</p>
+        <h1 class="cc-h1">Supervision du réfrigérateur</h1>
+        <p class="cc-subtitle">
+            Bonjour <strong>{{ request.user.first_name|default:request.user.username }}</strong>
+            {% if profil %} · {{ profil.get_role_display }}{% endif %}
+            · Plage conforme <span class="mono">{{ temp_min }} °C – {{ temp_max }} °C</span>
+        </p>
     </div>
-    <div class="d-flex align-items-center gap-2 flex-wrap">
-        <a href="{% url 'export_csv' %}?date={{ selected_date }}" class="tp-btn tp-btn-dark tp-btn-sm">
-            <i class="fa-solid fa-file-csv" aria-hidden="true"></i>
-            <span>CSV ({{ selected_date }})</span>
+    <div class="cc-actions">
+        <button type="button" class="cc-btn cc-btn-sm" onclick="window.print()" title="Imprimer le rapport journalier">
+            Imprimer
+        </button>
+        <a href="{% url 'export_csv' %}?date={{ selected_date }}" class="cc-btn cc-btn-sm">
+            Exporter CSV ({{ selected_date }})
         </a>
-        <a href="{% url 'incidents' %}" class="tp-btn tp-btn-outline tp-btn-sm">
-            <i class="fa-solid fa-bell" aria-hidden="true"></i>
-            <span>Voir les incidents</span>
+        <a href="{% url 'incidents' %}" class="cc-btn {% if active_incident %}cc-btn-danger{% else %}cc-btn-primary{% endif %} cc-btn-sm">
+            {% if active_incident %}Traiter l'incident #{{ active_incident.id }}{% else %}Voir les incidents{% endif %}
         </a>
     </div>
 </div>
 
-<!-- BANNIÈRE INCIDENT ACTIF (mise à jour dynamique) -->
-<div id="liveIncidentBanner" class="tp-incident-banner {% if not active_incident %}d-none{% endif %}" role="alert">
-    <div class="d-flex align-items-center gap-3 flex-wrap">
-        <span class="tp-chip solid-alert">
-            <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i>
-            <span>INCIDENT ACTIF</span>
-        </span>
-        <div class="small">
-            <strong id="bannerIncidentTitle">
-                {% if active_incident %}Incident #{{ active_incident.id }} — {{ active_incident.compteur_alertes }} alerte(s){% endif %}
-            </strong>
-            <span id="bannerIncidentMeta" class="font-mono ms-2" style="color: var(--ink-muted);">
-                {% if active_incident %}Max {{ active_incident.temp_max|floatformat:1 }}°C · Durée {{ active_incident.duree_str }}{% endif %}
+<!-- 1. SUJET PRINCIPAL : ÉTAT EN DIRECT DU RÉFRIGÉRATEUR (Hiérarchie asymétrique) -->
+<section class="cc-surface cc-hero-monitor" aria-label="État thermique en direct">
+    <div class="cc-hero-primary">
+        <div class="cc-hero-top">
+            <span class="cc-eyebrow">
+                <span class="cc-dot {% if is_delayed %}err{% else %}ok{% endif %}"></span>
+                <span>{{ freshness_status }}</span>
+            </span>
+            <span id="kpiTempBadge" class="cc-badge {% if latest_reading and latest_reading.temp >= temp_min and latest_reading.temp <= temp_max %}ok{% else %}err{% endif %}">
+                {% if latest_reading and latest_reading.temp >= temp_min and latest_reading.temp <= temp_max %}Conforme{% else %}Hors plage{% endif %}
             </span>
         </div>
-    </div>
-    <a href="/incidents/" class="tp-btn tp-btn-ghost-alert tp-btn-sm">
-        <i class="fa-regular fa-comments" aria-hidden="true"></i>
-        <span>Ouvrir le Chatgroup</span>
-    </a>
-</div>
 
-<!-- 2. HERO ASYMÉTRIQUE : INSTRUMENT CAPTEUR DHT11 + CONSOLE ACTIONNEUR LED -->
-<div id="telemetrySection" class="row g-3 mb-4">
-    <!-- Instrument Principal DHT11 -->
-    <div class="col-xl-7">
-        <section class="tp-instrument" aria-label="Lecture temps réel DHT11">
-            <div class="tp-instrument-top">
-                <div class="d-flex align-items-center gap-2 flex-wrap">
-                    <span id="signalStatusDot" class="tp-status-dot {% if is_delayed %}delayed{% else %}online{% endif %}" aria-hidden="true"></span>
-                    <span id="signalStatusText" class="fw-semibold" style="font-size: 0.85rem;">
-                        {% if is_delayed %}
-                            Retard signal ({{ minutes_since_last }} min)
-                        {% elif latest_reading %}
-                            Signal actif · {{ latest_reading.dt|date:"H:i:s" }}
-                        {% else %}
-                            En attente de données
-                        {% endif %}
+        <div class="cc-reading-row">
+            <div>
+                <div class="cc-mini-label mb-1">Température actuelle</div>
+                <span id="kpiTempValue"
+                      data-temp="{{ latest_reading.temp|default:'' }}"
+                      data-min="{{ temp_min }}"
+                      data-max="{{ temp_max }}"
+                      class="cc-temp-big {% if latest_reading and latest_reading.temp >= temp_min and latest_reading.temp <= temp_max %}is-ok{% else %}is-alert{% endif %}">
+                    {% if latest_reading and latest_reading.temp is not None %}{{ latest_reading.temp|floatformat:1 }}{% else %}--{% endif %}
+                </span>
+                <span class="cc-temp-unit">°C</span>
+            </div>
+
+            <div class="cc-hum-secondary">
+                <span class="cc-mini-label">Humidité relative</span>
+                <div>
+                    <span id="kpiHumValue" class="cc-hum-val">
+                        {% if latest_reading and latest_reading.hum is not None %}{{ latest_reading.hum|floatformat:1 }}{% else %}--{% endif %}
                     </span>
+                    <span class="mono" style="font-size: 13px; color: var(--cc-ink-3);">%</span>
                 </div>
-                <span id="kpiTempBadge" class="tp-chip {% if latest_reading and latest_reading.temp >= temp_min and latest_reading.temp <= temp_max %}ok{% else %}alert{% endif %}">
-                    {% if latest_reading and latest_reading.temp >= temp_min and latest_reading.temp <= temp_max %}
-                        <i class="fa-solid fa-check" aria-hidden="true"></i> Conforme
-                    {% else %}
-                        <i class="fa-solid fa-triangle-exclamation" aria-hidden="true"></i> Hors norme
-                    {% endif %}
+                <span class="mono" style="font-size: 11.5px; color: var(--cc-ink-3);">
+                    {{ latest_reading.device_id|default:mqtt_device_id }} · DHT11
                 </span>
             </div>
+        </div>
 
-            <div class="tp-readout-grid">
-                <!-- Température + Jauge Thermique -->
-                <div class="tp-readout-block">
-                    <div class="tp-readout-label">
-                        <span>Température Ambiante</span>
-                        <i class="fa-solid fa-temperature-three-quarters" style="color: var(--signal-warn-text);" aria-hidden="true"></i>
-                    </div>
-                    <div class="d-flex align-items-baseline">
-                        <span id="kpiTempValue"
-                              data-temp="{{ latest_reading.temp|default:'' }}"
-                              data-min="{{ temp_min }}"
-                              data-max="{{ temp_max }}"
-                              class="tp-big-number {% if latest_reading and latest_reading.temp >= temp_min and latest_reading.temp <= temp_max %}is-ok{% else %}is-alert{% endif %}">
-                            {% if latest_reading and latest_reading.temp is not None %}{{ latest_reading.temp|floatformat:1 }}{% else %}--{% endif %}
-                        </span>
-                        <span class="tp-big-unit">°C</span>
-                    </div>
+        <div class="cc-range-wrap">
+            <div class="cc-range-track" aria-hidden="true">
+                <span class="cc-range-safe"></span>
+                <span id="ccRangeNeedle" class="cc-range-needle" style="left: 50%;"></span>
+            </div>
+            <div class="cc-range-labels">
+                <span>&lt; {{ temp_min }} °C</span>
+                <span>Zone sûre ({{ temp_min }}–{{ temp_max }} °C)</span>
+                <span>&gt; {{ temp_max }} °C</span>
+            </div>
+        </div>
+    </div>
 
-                    <div class="tp-gauge-wrap">
-                        <div class="tp-gauge-track" aria-hidden="true">
-                            <span id="tpGaugeNeedle" class="tp-gauge-needle" style="left: 50%;"></span>
-                        </div>
-                        <div class="tp-gauge-scale">
-                            <span>&lt; {{ temp_min }}°</span>
-                            <span>Cible</span>
-                            <span>&gt; {{ temp_max }}°</span>
-                        </div>
+    <!-- Colonne droite : Incident actif + Résumé journalier -->
+    <div class="cc-hero-side">
+        <div class="cc-incident-box {% if open_incidents_count > 0 %}has-open{% endif %}">
+            <div>
+                <div class="cc-mini-label mb-1">Statut des incidents</div>
+                {% if active_incident %}
+                    <div class="fw-semibold" style="color: var(--cc-err); font-size: 15px;">
+                        Incident #{{ active_incident.id }} en cours
                     </div>
+                    <div class="mono mt-1" style="font-size: 12px; color: var(--cc-ink-2);">
+                        Min {{ active_incident.temperature_min|floatformat:1 }} °C · Max {{ active_incident.temperature_max|floatformat:1 }} °C · {{ active_incident.duree_str }}
+                    </div>
+                {% else %}
+                    <div class="fw-semibold" style="color: var(--cc-ok); font-size: 15px;">
+                        Aucun incident ouvert
+                    </div>
+                    <div class="mt-1" style="font-size: 12.5px; color: var(--cc-ink-3);">
+                        Le système surveille automatiquement chaque mesure.
+                    </div>
+                {% endif %}
+            </div>
+            <a href="{% url 'incidents' %}" class="cc-btn cc-btn-sm">
+                {% if active_incident %}Acquitter{% else %}Historique{% endif %}
+            </a>
+        </div>
+
+        <div class="cc-mini-metrics">
+            <div class="cc-mini-cell">
+                <span class="cc-mini-label">Ouverts / Clôturés</span>
+                <span class="cc-mini-val">
+                    <span id="kpiOpenIncidents" style="color: {% if open_incidents_count > 0 %}var(--cc-err){% else %}var(--cc-ok){% endif %};">{{ open_incidents_count }}</span>
+                    <span style="color: var(--cc-ink-4); font-weight: 400;">/</span>
+                    <span id="kpiClosedIncidents">{{ closed_incidents_count }}</span>
+                </span>
+            </div>
+            <div class="cc-mini-cell">
+                <span class="cc-mini-label">Conformité</span>
+                <span class="cc-mini-val">{{ conformity_rate }}%</span>
+            </div>
+            <div class="cc-mini-cell">
+                <span class="cc-mini-label">Min / Max jour</span>
+                <span class="cc-mini-val" style="font-size: 14.5px;">
+                    {{ stats.min_temp|floatformat:1|default:"—" }}° / {{ stats.max_temp|floatformat:1|default:"—" }}°
+                </span>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- 2. PRÉDICTION IA DE TEMPÉRATURE (+15 MIN — TP COLD CHAIN) -->
+{% include "sensors/partials/_ai_prediction.html" %}
+
+<!-- 3. COURBES TEMPÉRATURE & HUMIDITÉ -->
+<div class="row g-3 mb-4">
+    <div class="col-lg-6">
+        <section class="cc-surface h-100">
+            <div class="cc-panel-head">
+                <div>
+                    <h2 class="cc-panel-title">Température (°C)</h2>
+                    <p class="cc-panel-sub">Relevés du <span class="mono">{{ selected_date }}</span></p>
                 </div>
-
-                <!-- Humidité + Barre d'humidité -->
-                <div class="tp-readout-block">
-                    <div class="tp-readout-label">
-                        <span>Humidité Relative</span>
-                        <i class="fa-solid fa-droplet" style="color: var(--signal-hum-text);" aria-hidden="true"></i>
-                    </div>
-                    <div class="d-flex align-items-baseline">
-                        <span id="kpiHumValue" data-hum="{{ latest_reading.hum|default:'' }}" class="tp-hum-number">
-                            {% if latest_reading and latest_reading.hum is not None %}{{ latest_reading.hum|floatformat:1 }}{% else %}--{% endif %}
-                        </span>
-                        <span class="tp-big-unit">%</span>
-                    </div>
-
-                    <div class="tp-hum-bar-track" aria-hidden="true">
-                        <div id="tpHumBarFill" class="tp-hum-bar-fill" style="width: {% if latest_reading and latest_reading.hum %}{{ latest_reading.hum|floatformat:0 }}{% else %}0{% endif %}%;"></div>
-                    </div>
-                    <div class="tp-gauge-scale">
-                        <span>0%</span>
-                        <span>DHT11 · GPIO4</span>
-                        <span>100%</span>
-                    </div>
+                <div class="cc-seg" data-chart-window role="group" aria-label="Nombre de points affichés">
+                    <button type="button" class="cc-seg-btn" data-window="20">20 pts</button>
+                    <button type="button" class="cc-seg-btn" data-window="50">50 pts</button>
+                    <button type="button" class="cc-seg-btn active" data-window="all">Tout</button>
                 </div>
             </div>
-
-            <div class="tp-instrument-foot">
-                <span id="freshnessText">{{ freshness_status }}</span>
-                <span class="font-mono" style="color: var(--ink-muted);">Règle qualité : &le; 20 min</span>
+            <div class="cc-panel-body">
+                <div class="cc-chart-box">
+                    <canvas id="temperatureChart" aria-label="Courbe de température"></canvas>
+                    <div id="tempChartEmpty" class="cc-empty-box d-none">
+                        <div class="fw-medium" style="color: var(--cc-ink);">Aucune mesure thermique pour le {{ selected_date }}</div>
+                        <div>Choisissez une autre date dans le journal ou injectez une mesure de test.</div>
+                        <a href="#simulationPanel" class="cc-btn cc-btn-sm mt-1">Aller à la simulation</a>
+                    </div>
+                </div>
             </div>
         </section>
     </div>
 
-    <!-- Console Actionneur LED + Diagnostic MQTT -->
-    <div class="col-xl-5">
-        {% include "sensors/partials/_led_control.html" %}
-    </div>
-</div>
-
-<!-- 3. BANDEAU MÉTRIQUES JOURNALIÈRES + COMPTEURS INCIDENTS (MISSION 4) -->
-<div class="tp-stat-strip" aria-label="Indicateurs journaliers">
-    <div class="tp-stat-cell">
-        <span class="tp-stat-label">Conformité ({{ selected_date }})</span>
-        <span class="tp-stat-value" style="color: {% if conformity_rate >= 95 %}var(--signal-ok){% elif conformity_rate >= 80 %}var(--signal-warn){% else %}var(--signal-alert){% endif %};">
-            {{ conformity_rate }}%
-        </span>
-        <span class="tp-stat-note">{{ stats.total_count|default:0 }} relevé(s) · Min {{ stats.min_temp|floatformat:1|default:"—" }}° / Max {{ stats.max_temp|floatformat:1|default:"—" }}°</span>
-    </div>
-
-    <div id="kpiIncidentCard" class="tp-stat-cell {% if open_incidents_count > 0 %}is-incident{% endif %}">
-        <span class="tp-stat-label">Incidents Ouverts</span>
-        <span id="kpiIncidentValue" class="tp-stat-value" style="color: {% if open_incidents_count > 0 %}var(--signal-alert){% else %}var(--signal-ok){% endif %};">
-            {{ open_incidents_count }}
-        </span>
-        <span id="kpiIncidentNote" class="tp-stat-note d-flex align-items-center justify-content-between gap-2">
-            {% if active_incident %}
-                <span>Incident #{{ active_incident.id }} en cours</span>
-                <a href="{% url 'incidents' %}" class="fw-semibold text-decoration-none" style="color: var(--signal-alert);">Acquitter &rarr;</a>
-            {% else %}
-                <span>Aucune anomalie en cours</span>
-            {% endif %}
-        </span>
-    </div>
-
-    <div class="tp-stat-cell">
-        <span class="tp-stat-label">Incidents Clôturés</span>
-        <span class="tp-stat-value" style="color: var(--signal-ok);">{{ closed_incidents_count }}</span>
-        <span class="tp-stat-note">Historique clôturé &amp; archivé</span>
-    </div>
-
-    <div class="tp-stat-cell">
-        <span class="tp-stat-label">Opérateur Connecté</span>
-        <span class="tp-stat-value" style="font-size: 1.05rem;">
-            {{ request.user.first_name|default:request.user.username }}
-        </span>
-        <span class="tp-stat-note">
-            {% if profil %}
-                Rôle : <strong>{{ profil.get_role_display }}</strong>
-            {% else %}
-                Aucun profil Operateur associé
-            {% endif %}
-        </span>
-    </div>
-</div>
-
-<!-- 4. COURBES DE TÉLÉMÉTRIE (Theme-Aware + Live Streaming + Anomaly Markers) -->
-<div id="chartsSection" class="row g-3 mb-4">
     <div class="col-lg-6">
-        <div class="tp-panel h-100">
-            <div class="tp-panel-head">
+        <section class="cc-surface h-100">
+            <div class="cc-panel-head">
                 <div>
-                    <h2 class="tp-panel-title">
-                        <i class="fa-solid fa-chart-line" style="color: var(--chart-temp-line);" aria-hidden="true"></i>
-                        <span>Évolution de la Température</span>
-                    </h2>
-                    <p class="tp-panel-sub">Relevés du <span class="font-mono">{{ selected_date }}</span> · points rouges = anomalies</p>
+                    <h2 class="cc-panel-title">Humidité (%)</h2>
+                    <p class="cc-panel-sub">Relevés du <span class="mono">{{ selected_date }}</span></p>
                 </div>
-                <div class="d-flex align-items-center gap-2 flex-wrap">
-                    <div class="tp-segmented" data-chart-window role="group" aria-label="Fenêtre d'affichage des graphiques">
-                        <button type="button" class="tp-seg-btn" data-window="20">20 pts</button>
-                        <button type="button" class="tp-seg-btn" data-window="50">50 pts</button>
-                        <button type="button" class="tp-seg-btn active" data-window="all">Tout</button>
-                    </div>
-                    <span class="tp-chip alert font-mono">{{ temp_min }}–{{ temp_max }}°C</span>
-                </div>
+                <span class="cc-badge neutral mono">0 % – 100 %</span>
             </div>
-            <div class="tp-panel-body">
-                <div class="tp-chart-box">
-                    <canvas id="temperatureChart" aria-label="Graphique de l'évolution de la température"></canvas>
-                    <div id="tempChartEmpty" class="tp-chart-empty d-none">
-                        <i class="fa-solid fa-wave-square fs-4 mb-2 opacity-50" aria-hidden="true"></i>
-                        <div class="fw-semibold">Aucune donnée thermique pour le {{ selected_date }}</div>
-                        <div class="small mt-1">Sélectionnez une autre date ou injectez un relevé de test.</div>
+            <div class="cc-panel-body">
+                <div class="cc-chart-box">
+                    <canvas id="humidityChart" aria-label="Courbe d'humidité"></canvas>
+                    <div id="humChartEmpty" class="cc-empty-box d-none">
+                        <div class="fw-medium" style="color: var(--cc-ink);">Aucune mesure d'humidité pour le {{ selected_date }}</div>
+                        <div>Les mesures MQTT de l'ESP8266 s'afficheront ici automatiquement.</div>
                     </div>
                 </div>
             </div>
-        </div>
-    </div>
-
-    <div class="col-lg-6">
-        <div class="tp-panel h-100">
-            <div class="tp-panel-head">
-                <div>
-                    <h2 class="tp-panel-title">
-                        <i class="fa-solid fa-droplet" style="color: var(--signal-hum-text);" aria-hidden="true"></i>
-                        <span>Évolution de l'Humidité</span>
-                    </h2>
-                    <p class="tp-panel-sub">Relevés chronologiques du <span class="font-mono">{{ selected_date }}</span></p>
-                </div>
-                <span class="tp-chip hum font-mono">0% – 100%</span>
-            </div>
-            <div class="tp-panel-body">
-                <div class="tp-chart-box">
-                    <canvas id="humidityChart" aria-label="Graphique de l'évolution de l'humidité"></canvas>
-                    <div id="humChartEmpty" class="tp-chart-empty d-none">
-                        <i class="fa-solid fa-droplet-slash fs-4 mb-2 opacity-50" aria-hidden="true"></i>
-                        <div class="fw-semibold">Aucune donnée d'humidité pour le {{ selected_date }}</div>
-                        <div class="small mt-1">Les relevés MQTT apparaîtront automatiquement ici.</div>
-                    </div>
-                </div>
-            </div>
-        </div>
+        </section>
     </div>
 </div>
 
-<!-- 5. MATRICE THERMIQUE 24H INTERACTIVE -->
+<!-- 4. MATRICE HORAIRE 24H -->
 {% include "sensors/partials/_heatmap.html" %}
 
-<!-- 6. JOURNAL DES RELEVÉS + BANC DE TEST -->
-<div id="logSection" class="row g-3">
+<!-- 5. JOURNAL DENSE DES RELEVÉS (avec pagination explicite) + SIMULATION -->
+<div class="row g-3">
     <div class="col-lg-8">
-        <div class="tp-panel h-100 d-flex flex-column">
-            <div class="tp-panel-head">
+        <section class="cc-surface h-100 d-flex flex-column" aria-label="Historique des relevés">
+            <div class="cc-panel-head">
                 <div>
-                    <h2 class="tp-panel-title">
-                        <i class="fa-solid fa-table-list" style="color: var(--signal-ok-text);" aria-hidden="true"></i>
-                        <span>Journal des Relevés</span>
-                    </h2>
-                    <p class="tp-panel-sub">
-                        <span id="visibleRowsCount" class="font-mono fw-semibold">{{ day_readings|length }}</span> affichés sur <span class="font-mono fw-semibold">{{ day_readings_count }}</span> le {{ selected_date }}.
+                    <h2 class="cc-panel-title">Relevés du {{ selected_date }}</h2>
+                    <p class="cc-panel-sub">
+                        <span id="readingsVisibleCount" class="mono">{{ day_readings|length }}</span> affichés ({{ day_readings_count }} au total ce jour)
                     </p>
                 </div>
-
                 <div class="d-flex align-items-center gap-2 flex-wrap">
-                    <span id="activeHourBadge" class="tp-chip hum d-none">
-                        <span id="activeHourLabel"></span>
-                        <button type="button" id="clearHourFilter" class="btn-close btn-close-white ms-1" style="font-size: 0.55rem;" aria-label="Effacer le filtre horaire"></button>
-                    </span>
-
-                    <input type="search" id="readingsSearch" class="tp-input font-mono" style="width: 155px; padding: 0.3rem 0.6rem; font-size: 0.78rem; min-height: 34px;" placeholder="Rechercher..." aria-label="Filtrer le journal par ID, nœud ou heure">
-
-                    <div class="tp-segmented" data-filter-target="#readingsTable" role="group" aria-label="Filtrer les relevés par conformité">
-                        <button type="button" class="tp-seg-btn active" data-filter="all">Tous</button>
-                        <button type="button" class="tp-seg-btn" data-filter="conforme">Conformes</button>
-                        <button type="button" class="tp-seg-btn" data-filter="alerte">Alertes</button>
+                    <input type="search" id="readingsSearch" class="cc-input mono" style="width: 145px; height: 32px; font-size: 12.5px;" placeholder="Filtrer..." aria-label="Filtrer les relevés">
+                    <div class="cc-seg" data-filter-target="#readingsTable" role="group" aria-label="Filtrer par conformité">
+                        <button type="button" class="cc-seg-btn active" data-filter="all">Tous</button>
+                        <button type="button" class="cc-seg-btn" data-filter="conforme">Conformes</button>
+                        <button type="button" class="cc-seg-btn" data-filter="alerte">Alertes</button>
                     </div>
-
-                    <form method="GET" action="/dashboard/" class="d-flex align-items-center">
-                        <input type="date" name="date" value="{{ selected_date }}" class="tp-input font-mono" style="padding: 0.3rem 0.55rem; font-size: 0.78rem; min-height: 34px;" onchange="this.form.submit()" aria-label="Choisir une date d'historique">
+                    <form method="GET" action="{% url 'dashboard' %}" class="m-0">
+                        <input type="date" name="date" value="{{ selected_date }}" class="cc-input mono" style="width: auto; height: 32px; font-size: 12.5px;" onchange="this.form.submit()" aria-label="Date des relevés">
                     </form>
                 </div>
             </div>
 
-            <div class="tp-table-wrap flex-grow-1">
-                <table id="readingsTable" class="tp-table">
+            <div class="cc-table-wrap flex-grow-1">
+                <table id="readingsTable" class="cc-table">
                     <thead>
                         <tr>
-                            <th>#ID</th>
-                            <th>Nœud</th>
+                            <th>ID</th>
+                            <th>Capteur</th>
                             <th>Horodatage</th>
                             <th>Température</th>
                             <th>Humidité</th>
@@ -302,44 +224,44 @@
                     </thead>
                     <tbody>
                         {% for r in day_readings %}
-                            <tr data-status="{% if r.temp >= temp_min and r.temp <= temp_max %}conforme{% else %}alerte{% endif %}" data-hour="{{ r.dt|date:'H' }}">
-                                <td class="font-mono text-muted">#{{ r.id }}</td>
-                                <td class="font-mono" style="font-size: 0.76rem;">{{ r.device_id|default:"esp8266-001" }}</td>
-                                <td class="font-mono text-secondary">{{ r.dt|date:"d/m/Y H:i:s" }}</td>
-                                <td class="font-mono fw-semibold" style="color: {% if r.temp >= temp_min and r.temp <= temp_max %}var(--signal-ok-text){% else %}var(--signal-alert-text){% endif %};">
+                            <tr data-status="{% if r.temp >= temp_min and r.temp <= temp_max %}conforme{% else %}alerte{% endif %}">
+                                <td class="mono" style="color: var(--cc-ink-3);">#{{ r.id }}</td>
+                                <td class="mono" style="font-size: 12px;">{{ r.device_id|default:"esp8266-001" }}</td>
+                                <td class="mono" style="color: var(--cc-ink-2);">{{ r.dt|date:"d/m/Y H:i:s" }}</td>
+                                <td class="mono fw-semibold" style="color: {% if r.temp >= temp_min and r.temp <= temp_max %}var(--cc-ok){% else %}var(--cc-err){% endif %};">
                                     {{ r.temp|floatformat:1 }} °C
                                 </td>
-                                <td class="font-mono" style="color: var(--signal-hum-text);">
-                                    {{ r.hum|floatformat:1 }} %
-                                </td>
+                                <td class="mono" style="color: var(--cc-info);">{{ r.hum|floatformat:1 }} %</td>
                                 <td>
                                     {% if r.temp >= temp_min and r.temp <= temp_max %}
-                                        <span class="tp-chip ok"><i class="fa-solid fa-check" aria-hidden="true"></i> Conforme</span>
+                                        <span class="cc-badge ok">Conforme</span>
                                     {% elif r.temp > temp_max %}
-                                        <span class="tp-chip alert"><i class="fa-solid fa-arrow-up" aria-hidden="true"></i> Trop chaud</span>
+                                        <span class="cc-badge err">Trop chaud</span>
                                     {% else %}
-                                        <span class="tp-chip hum"><i class="fa-solid fa-arrow-down" aria-hidden="true"></i> Trop froid</span>
+                                        <span class="cc-badge info">Trop froid</span>
                                     {% endif %}
                                 </td>
                                 <td>
-                                    <span data-temp-deviation data-temp="{{ r.temp }}" data-min="{{ temp_min }}" data-max="{{ temp_max }}" class="font-mono">—</span>
+                                    <span data-temp-deviation data-temp="{{ r.temp }}" data-min="{{ temp_min }}" data-max="{{ temp_max }}" class="mono">—</span>
                                 </td>
                             </tr>
                         {% empty %}
-                            <tr data-empty-row>
-                                <td colspan="7">
-                                    <div class="tp-empty">
-                                        <i class="fa-regular fa-folder-open fs-4 d-block mb-2 opacity-50" aria-hidden="true"></i>
-                                        <div class="fw-semibold">Aucune mesure pour le {{ selected_date }}</div>
-                                        <div class="small mt-1">Sélectionnez une autre date ou utilisez le banc de test.</div>
-                                    </div>
+                            <tr>
+                                <td colspan="7" class="text-center py-5" style="color: var(--cc-ink-3);">
+                                    <div class="fw-medium mb-1" style="color: var(--cc-ink);">Aucune mesure enregistrée pour le {{ selected_date }}</div>
+                                    <div class="small">Sélectionnez une autre date ou utilisez le formulaire de simulation à droite.</div>
                                 </td>
                             </tr>
                         {% endfor %}
                     </tbody>
                 </table>
             </div>
-        </div>
+
+            <div class="cc-table-foot">
+                <span>Export complet disponible au format CSV (séparateur point-virgule).</span>
+                <button type="button" id="readingsLoadMore" class="cc-btn cc-btn-sm d-none">Afficher plus</button>
+            </div>
+        </section>
     </div>
 
     <div class="col-lg-4">
@@ -347,12 +269,12 @@
     </div>
 </div>
 
-<!-- Données initiales des graphiques (lues par app.js) -->
-<script id="tpChartPayload" type="application/json">
+<script id="chartPayload" type="application/json">
 {
     "labels": {{ chart_labels_json|safe }},
     "temps": {{ chart_temps_json|safe }},
     "hums": {{ chart_hums_json|safe }},
+    "aiPrediction": {{ ai_prediction_json|safe }},
     "tempMin": "{{ temp_min }}",
     "tempMax": "{{ temp_max }}",
     "selectedDate": "{{ selected_date }}"

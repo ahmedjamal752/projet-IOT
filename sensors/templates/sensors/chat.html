@@ -1,0 +1,195 @@
+{% extends "sensors/base.html" %}
+
+{% block title %}Chat Équipe — ColdChain{% endblock %}
+{% block topbar_title %}Chat Équipe · Canaux d'incidents{% endblock %}
+
+{% block content %}
+<div class="cc-page-head mb-3">
+    <div>
+        <h1 class="cc-h1">Chat Équipe ColdChain</h1>
+        <p class="cc-subtitle">
+            Espace collaboratif temps réel par incident · Connecté en tant que <strong>{{ request.user.get_full_name|default:request.user.username }}</strong> (<span class="mono">{{ profil.role }}</span>)
+        </p>
+    </div>
+    <div class="cc-actions">
+        <a href="{% url 'incidents' %}" class="cc-btn cc-btn-sm">Registre des incidents</a>
+    </div>
+</div>
+
+<section class="cc-surface cc-teams-shell" aria-label="Messagerie collaborative style Microsoft Teams">
+    <!-- COLONNE GAUCHE : CANAUX D'INCIDENTS (STYLE TEAMS) -->
+    <aside class="cc-teams-rail" aria-label="Liste des canaux d'incidents">
+        <div class="cc-teams-rail-head">
+            <div class="d-flex align-items-center justify-content-between mb-2">
+                <span class="fw-semibold" style="font-size: 13.5px; color: var(--cc-ink);">Canaux d'incidents</span>
+                <span class="cc-badge neutral mono">{{ channels|length }}</span>
+            </div>
+            <input type="search" id="chatChannelSearch" class="cc-input mb-2" style="height: 32px; font-size: 12.5px;" placeholder="Rechercher un canal..." aria-label="Rechercher un canal d'incident">
+            <div class="cc-seg w-100" data-chat-channel-filter role="group" aria-label="Filtrer les canaux">
+                <button type="button" class="cc-seg-btn active flex-fill" data-filter="all">Tous</button>
+                <button type="button" class="cc-seg-btn flex-fill" data-filter="open">En cours</button>
+                <button type="button" class="cc-seg-btn flex-fill" data-filter="closed">Clôturés</button>
+            </div>
+        </div>
+
+        <div id="chatChannelList" class="cc-teams-channels">
+            {% for ch in channels %}
+                {% with inc=ch.incident %}
+                <a href="{% url 'team_chat' %}?incident={{ inc.id }}"
+                   class="cc-teams-channel {% if active_channel and active_channel.id == inc.id %}active{% endif %}"
+                   data-state="{% if inc.en_cours %}open{% else %}closed{% endif %}"
+                   data-search="incident {{ inc.id }} {% if inc.en_cours %}en cours{% else %}cloture{% endif %} {{ ch.last_message.message|default:'' }}">
+                    <div class="d-flex align-items-center justify-content-between gap-2">
+                        <span class="d-inline-flex align-items-center gap-2 fw-semibold" style="font-size: 13px; color: var(--cc-ink);">
+                            <span class="cc-dot {% if inc.en_cours %}err{% else %}ok{% endif %}"></span>
+                            <span># Incident #{{ inc.id }}</span>
+                        </span>
+                        <span class="mono" style="font-size: 11px; color: var(--cc-ink-3);">
+                            {% if ch.last_message %}{{ ch.last_message.date_envoi|date:"H:i" }}{% else %}{{ inc.debut|date:"H:i" }}{% endif %}
+                        </span>
+                    </div>
+                    <div class="cc-teams-preview">
+                        {% if ch.last_message %}
+                            <strong>{{ ch.last_message.auteur|default:"Système" }} :</strong> {{ ch.last_message.message|truncatechars:56 }}
+                        {% else %}
+                            Aucun message dans ce canal.
+                        {% endif %}
+                    </div>
+                    <div class="d-flex align-items-center justify-content-between mt-1">
+                        <span class="mono" style="font-size: 11px; color: var(--cc-ink-3);">
+                            {{ inc.temperature_min|floatformat:1 }}° / {{ inc.temperature_max|floatformat:1 }}° · ACK {{ inc.ack_count }}/3
+                        </span>
+                        <span class="cc-teams-count mono">{{ ch.msg_count }}</span>
+                    </div>
+                </a>
+                {% endwith %}
+            {% empty %}
+                <div class="p-4 text-center" style="color: var(--cc-ink-3); font-size: 13px;">
+                    Aucun incident enregistré.<br>Un canal est créé automatiquement dès qu'une alerte survient.
+                </div>
+            {% endfor %}
+        </div>
+    </aside>
+
+    <!-- COLONNE DROITE : CONVERSATION ACTIVE -->
+    <div class="cc-teams-main">
+        {% if active_channel %}
+            <!-- En-tête du canal -->
+            <header class="cc-teams-head">
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    <span class="cc-teams-hash" aria-hidden="true">#</span>
+                    <div>
+                        <div class="d-flex align-items-center gap-2 flex-wrap">
+                            <h2 class="cc-panel-title mb-0">Incident #{{ active_channel.id }}</h2>
+                            <span class="cc-badge {% if active_channel.en_cours %}solid-err{% else %}solid-ok{% endif %}">
+                                {% if active_channel.en_cours %}En cours{% else %}Clôturé{% endif %}
+                            </span>
+                        </div>
+                        <div class="mono" style="font-size: 11.5px; color: var(--cc-ink-3); margin-top: 2px;">
+                            Début {{ active_channel.debut|date:"d/m/Y H:i" }} · Min {{ active_channel.temperature_min|floatformat:1 }} °C · Max {{ active_channel.temperature_max|floatformat:1 }} °C · Durée {{ active_channel.duree_str }}
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Présence des 3 rôles & état ACK -->
+                <div class="cc-teams-presence" aria-label="Participants et acquittements">
+                    {% for m in team_members %}
+                        <div class="cc-presence-chip {% if m.acked %}is-acked{% endif %} {% if m.is_current %}is-me{% endif %}"
+                             title="{{ m.name }} — {{ m.label }}{% if m.acked %} (Acquitté){% else %} (En attente){% endif %}">
+                            <span class="cc-teams-avatar role-{{ m.role|lower }}">{{ m.initials }}</span>
+                            <span class="mono" style="font-size: 11px;">{{ m.role }}</span>
+                            {% if m.acked %}
+                                <svg class="cc-icon" style="width: 12px; height: 12px; color: var(--cc-ok);" viewBox="0 0 24 24" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>
+                            {% endif %}
+                        </div>
+                    {% endfor %}
+                </div>
+            </header>
+
+            <!-- Fil des messages (Temps réel AJAX 5s) -->
+            <div id="teamsFeed"
+                 class="cc-teams-feed"
+                 data-incident-id="{{ active_channel.id }}"
+                 data-poll-url="{% url 'chat_messages_api' active_channel.id %}"
+                 data-post-url="{% url 'add_incident_comment' active_channel.id %}"
+                 data-last-id="{% with last_m=channel_messages|last %}{{ last_m.id|default:'0' }}{% endwith %}">
+                {% for msg in channel_messages %}
+                    {% if msg.is_system %}
+                        <div class="cc-teams-sys" data-msg-id="{{ msg.id }}">
+                            <span class="cc-teams-sys-icon" aria-hidden="true">
+                                <svg class="cc-icon cc-icon-sm" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+                            </span>
+                            <div class="flex-grow-1">
+                                <div class="d-flex align-items-center justify-content-between gap-2">
+                                    <strong style="font-size: 12px;">Système ColdChain</strong>
+                                    <span class="mono" style="font-size: 11px; opacity: 0.78;">{{ msg.full_dt }}</span>
+                                </div>
+                                <div style="font-size: 12.5px; margin-top: 2px;">{{ msg.message }}</div>
+                            </div>
+                        </div>
+                    {% else %}
+                        <article class="cc-teams-msg {% if msg.is_mine %}is-mine{% endif %} {% if msg.is_ack %}is-ack{% endif %}" data-msg-id="{{ msg.id }}">
+                            <span class="cc-teams-avatar role-{{ msg.role_code|lower }}" aria-hidden="true">{{ msg.initials }}</span>
+                            <div class="cc-teams-bubble">
+                                <div class="cc-teams-meta">
+                                    <strong class="cc-teams-author">{{ msg.auteur }}</strong>
+                                    <span class="cc-role-tag role-{{ msg.role_code|lower }} mono">{{ msg.role_code }}</span>
+                                    {% if msg.is_ack %}
+                                        <span class="cc-badge ok" style="font-size: 10.5px; padding: 1px 6px;">Acquittement officiel</span>
+                                    {% endif %}
+                                    <span class="cc-teams-time mono">{{ msg.date_str }} · {{ msg.time_str }}</span>
+                                </div>
+                                <div class="cc-teams-body">{{ msg.message }}</div>
+                            </div>
+                        </article>
+                    {% endif %}
+                {% empty %}
+                    <div id="teamsEmptyState" class="cc-teams-empty">
+                        <div class="fw-medium mb-1" style="color: var(--cc-ink);">Démarrez la conversation sur l'incident #{{ active_channel.id }}</div>
+                        <div class="small">Partagez vos vérifications terrain avec le Technicien, le Manager et le CEO.</div>
+                    </div>
+                {% endfor %}
+            </div>
+
+            <!-- Zone de saisie style Teams -->
+            <footer class="cc-teams-composer">
+                <div class="cc-teams-quickbar" aria-label="Réponses rapides">
+                    <span style="font-size: 11px; color: var(--cc-ink-3);">Réponses rapides :</span>
+                    <button type="button" class="cc-quick-chip" data-quick-msg="Sonde vérifiée sur site, température en cours de stabilisation.">Sonde vérifiée</button>
+                    <button type="button" class="cc-quick-chip" data-quick-msg="Porte du réfrigérateur refermée et joint contrôlé.">Porte refermée</button>
+                    <button type="button" class="cc-quick-chip" data-quick-msg="Compresseur et alimentation électrique vérifiés.">Compresseur OK</button>
+                    <button type="button" class="cc-quick-chip" data-quick-msg="Produits sensibles mis en sécurité, suivi actif.">Produits sécurisés</button>
+                </div>
+
+                <form id="teamsChatForm" method="POST" action="{% url 'add_incident_comment' active_channel.id %}" class="cc-teams-form">
+                    {% csrf_token %}
+                    <textarea id="teamsChatInput"
+                              name="message"
+                              rows="1"
+                              class="cc-teams-textarea"
+                              placeholder="Écrire un message dans # Incident #{{ active_channel.id }}... (Entrée pour envoyer)"
+                              required></textarea>
+                    <button type="submit" id="teamsChatSend" class="cc-btn cc-btn-primary cc-btn-sm" aria-label="Envoyer le message">
+                        <svg class="cc-icon cc-icon-sm" viewBox="0 0 24 24" aria-hidden="true"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
+                        <span>Envoyer</span>
+                    </button>
+                </form>
+
+                <div class="d-flex align-items-center justify-content-between mt-1" style="font-size: 11px; color: var(--cc-ink-3);">
+                    <span>Entrée pour envoyer · Maj+Entrée pour nouvelle ligne</span>
+                    <span class="d-inline-flex align-items-center gap-1 mono">
+                        <span class="cc-dot ok"></span>
+                        <span id="teamsSyncStatus">Synchro temps réel (5s)</span>
+                    </span>
+                </div>
+            </footer>
+        {% else %}
+            <div class="cc-teams-empty m-auto">
+                <div class="fw-semibold mb-1" style="color: var(--cc-ink); font-size: 15px;">Aucun canal d'incident disponible</div>
+                <p class="mb-3 small">Toutes les températures sont conformes (2 °C – 8 °C). Dès qu'un incident est ouvert, son canal d'équipe apparaît ici automatiquement.</p>
+                <a href="{% url 'dashboard' %}" class="cc-btn cc-btn-primary cc-btn-sm">Retour au tableau de bord</a>
+            </div>
+        {% endif %}
+    </div>
+</section>
+{% endblock %}

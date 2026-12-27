@@ -1,0 +1,38 @@
+{% extends "sensors/base.html" %}
+
+{% block title %}Accès refusé (403) — ColdChain{% endblock %}
+{% block topbar_title %}Accès restreint{% endblock %}
+
+{% block content %}
+<div class="d-flex align-items-center justify-content-center" style="min-height: 60vh;">
+    <section class="cc-surface p-4 p-md-5 text-center" style="max-width: 480px; width: 100%;" aria-label="Accès refusé">
+        <div class="d-inline-flex align-items-center justify-content-center mb-3"
+             style="width: 48px; height: 48px; border-radius: 10px; background: var(--cc-err-bg); border: 1px solid var(--cc-err-border); color: var(--cc-err);">
+            <svg class="cc-icon" style="width: 22px; height: 22px;" viewBox="0 0 24 24" aria-hidden="true">
+                <rect x="3" y="11" width="18" height="11" rx="2" ry="2"/>
+                <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
+            </svg>
+        </div>
+
+        <div class="mono mb-1" style="font-size: 12px; color: var(--cc-err); font-weight: 600;">ERREUR 403 · ACCÈS REFUSÉ</div>
+        <h1 class="cc-h1 mb-2" style="font-size: 20px;">{{ forbidden_title|default:"Accès non autorisé" }}</h1>
+        <p class="mb-3" style="font-size: 13.5px; color: var(--cc-ink-2);">
+            {{ forbidden_reason|default:"Vous ne disposez pas des droits nécessaires pour consulter cette ressource." }}
+        </p>
+
+        {% if forbidden_hint %}
+            <div class="cc-flash alert-info text-start mb-4" style="font-size: 12.5px;">
+                <span>{{ forbidden_hint }}</span>
+            </div>
+        {% endif %}
+
+        <div class="d-flex justify-content-center gap-2 flex-wrap">
+            {% if is_admin_only %}
+                <a href="{% url 'users_management' %}" class="cc-btn cc-btn-primary">Gérer les utilisateurs</a>
+            {% else %}
+                <a href="{% url 'dashboard' %}" class="cc-btn cc-btn-primary">Retour au tableau de bord</a>
+            {% endif %}
+        </div>
+    </section>
+</div>
+{% endblock %}

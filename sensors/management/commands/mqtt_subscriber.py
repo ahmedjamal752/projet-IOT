@@ -16,7 +16,7 @@ class Command(BaseCommand):
         broker_host = getattr(settings, 'MQTT_BROKER_HOST', 'broker.hivemq.com')
         broker_port = int(getattr(settings, 'MQTT_BROKER_PORT', 1883))
         keepalive = int(getattr(settings, 'MQTT_KEEPALIVE', 60))
-        sensor_topic, led_cmd_topic, led_state_topic = get_subscription_topics()
+        (sensor_topic,) = get_subscription_topics()
 
         def on_connect(client, userdata, flags, reason_code, properties=None):
             rc = getattr(reason_code, 'value', reason_code)
@@ -24,9 +24,7 @@ class Command(BaseCommand):
                 self.stdout.write(self.style.SUCCESS("MQTT connecté"))
                 self.stdout.write(f"Broker : {broker_host}:{broker_port}")
                 client.subscribe(sensor_topic, qos=1)
-                client.subscribe(led_cmd_topic, qos=1)
-                client.subscribe(led_state_topic, qos=1)
-                self.stdout.write(f"Abonné aux topics : {sensor_topic}, {led_cmd_topic}, {led_state_topic}")
+                self.stdout.write(f"Abonné au topic capteur : {sensor_topic}")
                 self.stdout.flush()
             else:
                 self.stderr.write(self.style.ERROR(f"Échec connexion MQTT (code={reason_code})"))

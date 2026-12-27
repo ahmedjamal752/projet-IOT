@@ -220,3 +220,164 @@ class ColdChainValidationTests(TestCase):
         self.assertTrue(inc.ack1 and inc.ack2 and inc.ack3)
         self.assertEqual(inc.message3, 'Validé direction')
         self.assertIsNone(inc.fin)
+
+    def test_10_admin_actor_user_management_and_rbac(self):
+        admin_user = User.objects.create_superuser(
+            username='admin_test',
+            email='admin@coldchain.local',
+            password='admin1234',
+            first_name='Administrateur',
+        )
+
+        # 1. Anonyme redirigé vers /login/ sur /users/
+        res_anon = self.client.get(reverse('users_management'))
+        self.assertEqual(res_anon.status_code, 302)
+        self.assertIn('/login/', res_anon.url)
+
+        # 2. Un opérateur non-admin (tech) reçoit 403 sur /users/ et /users/create/
+        self.client.login(username='tech', password='tech1234')
+        self.assertEqual(self.client.get(reverse('users_management')).status_code, 403)
+        self.assertEqual(
+            self.client.post(reverse('user_create'), {'username': 'hacker', 'password': 'password123'}).status_code,
+            403,
+        )
+
+        # 3. Admin connecté : redirigé vers /users/ au login ; 200 sur /users/, mais 403 sur /dashboard/, /incidents/ et /chat/
+        res_login = self.client.post('/login/', {'username': 'admin_test', 'password': 'admin1234'})
+        self.assertEqual(res_login.status_code, 302)
+        self.assertEqual(res_login.url, reverse('users_management'))
+
+        res_users = self.client.get(reverse('users_management'))
+        self.assertEqual(res_users.status_code, 200)
+        self.assertIn('Gestion des utilisateurs', res_users.content.decode('utf-8'))
+
+        # L'Admin ne peut PAS accéder au tableau de bord, aux incidents, ni au chat opérateur
+        self.assertEqual(self.client.get(reverse('dashboard')).status_code, 403)
+        self.assertEqual(self.client.get(reverse('incidents')).status_code, 403)
+        self.assertEqual(self.client.get(reverse('team_chat')).status_code, 403)
+        self.assertEqual(self.client.get(reverse('home')).status_code, 302)
+        self.assertEqual(self.client.get(reverse('home')).url, reverse('users_management'))
+
+        # 4. Création d'un nouvel utilisateur standard avec mot de passe haché
+        res_create = self.client.post(
+            reverse('user_create'),
+            {
+                'username': 'auditeur',
+                'password': 'audit1234',
+                'first_name': 'Nadia',
+                'last_name': 'Audit',
+                'email': 'nadia@coldchain.local',
+                'account_type': 'operator',
+                'role': '',
+            },
+        )
+        self.assertEqual(res_create.status_code, 302)
+        created = User.objects.get(username='auditeur')
+        self.assertTrue(created.check_password('audit1234'))
+        self.assertFalse(created.is_staff)
+
+        # 5. Rejet d'un rôle unique déjà pris (TECH déjà pris par tech)
+        self.client.post(
+            reverse('user_create'),
+            {
+                'username': 'dup_tech',
+                'password': 'password123',
+                'account_type': 'operator',
+                'role': 'TECH',
+            },
+        )
+        self.assertFalse(User.objects.filter(username='dup_tech').exists())
+
+        # 6. Mise à jour utilisateur + réinitialisation mot de passe
+        res_upd = self.client.post(
+            reverse('user_update', args=[created.id]),
+            {
+                'first_name': 'NadiaUpdated',
+                'last_name': 'Audit',
+                'email': 'nadia2@coldchain.local',
+                'account_type': 'operator',
+                'role': '',
+                'new_password': 'newpass123',
+            },
+        )
+        self.assertEqual(res_upd.status_code, 302)
+        created.refresh_from_db()
+        self.assertEqual(created.first_name, 'NadiaUpdated')
+        self.assertTrue(created.check_password('newpass123'))
+
+        # 7. Désactivation / Réactivation + protection contre auto-désactivation
+        self.client.post(reverse('user_toggle_active', args=[created.id]))
+        created.refresh_from_db()
+        self.assertFalse(created.is_active)
+
+        self.client.post(reverse('user_toggle_active', args=[admin_user.id]))
+        admin_user.refresh_from_db()
+        self.assertTrue(admin_user.is_active)
+
+        # 8. Suppression + protection contre auto-suppression
+        self.client.post(reverse('user_delete', args=[admin_user.id]))
+        self.assertTrue(User.objects.filter(pk=admin_user.pk).exists())
+
+        self.client.post(reverse('user_delete', args=[created.id]))
+        self.assertFalse(User.objects.filter(pk=created.pk).exists())
+
+    @patch('sensors.services.trigger_all_alerts_async')
+    def test_11_ai_prediction_15min_and_led_removed(self, _mock_alert):
+        from .ml import get_temperature_prediction_15min
+
+        self.client.login(username='tech', password='tech1234')
+
+        # Les fonctionnalités LED sont supprimées (404)
+        self.assertEqual(self.client.get('/api/led/').status_code, 404)
+        self.assertEqual(self.client.post('/api/led/', {'state': 'ON'}).status_code, 404)
+
+        # Injection de 5 mesures pour alimenter la prédiction IA (+15 min)
+        for temp in (4.5, 5.0, 5.4, 5.8, 6.2):
+            Dht11.objects.create(temp=temp, hum=52.0)
+
+        pred = get_temperature_prediction_15min()
+        self.assertTrue(pred['available'])
+        self.assertIsInstance(pred['predicted_temp'], float)
+        self.assertIn(pred['status_code'], ('normal', 'preventive', 'incident'))
+
+        dash_res = self.client.get(reverse('dashboard'))
+        self.assertEqual(dash_res.status_code, 200)
+        dash_html = dash_res.content.decode('utf-8')
+        self.assertIn('Prédiction IA de température (+15 min)', dash_html)
+        self.assertNotIn('ledControlPanel', dash_html)
+
+        live_res = self.client.get(reverse('live_dashboard_data'))
+        self.assertEqual(live_res.status_code, 200)
+        live_json = live_res.json()
+        self.assertNotIn('led_state', live_json)
+        self.assertTrue(live_json['ai_prediction']['available'])
+
+    @patch('sensors.services.trigger_all_alerts_async')
+    def test_12_teams_chat_workspace_and_live_ajax(self, _mock_alert):
+        self._post_temp(9.8)
+        inc = Incident.objects.first()
+        self.assertIsNotNone(inc)
+
+        self.client.login(username='tech', password='tech1234')
+        res_chat = self.client.get(f"{reverse('team_chat')}?incident={inc.id}")
+        self.assertEqual(res_chat.status_code, 200)
+        self.assertIn('Chat Équipe ColdChain', res_chat.content.decode('utf-8'))
+
+        # Envoi AJAX JSON style Microsoft Teams
+        post_res = self.client.post(
+            reverse('add_incident_comment', args=[inc.id]),
+            data=json.dumps({'message': 'Sonde vérifiée sur site.'}),
+            content_type='application/json',
+            HTTP_X_REQUESTED_WITH='XMLHttpRequest',
+        )
+        self.assertEqual(post_res.status_code, 200)
+        payload = post_res.json()
+        self.assertTrue(payload['ok'])
+        self.assertEqual(payload['message']['role_code'], 'TECH')
+        self.assertEqual(payload['message']['message'], 'Sonde vérifiée sur site.')
+
+        # Polling API messages
+        poll_res = self.client.get(reverse('chat_messages_api', args=[inc.id]))
+        self.assertEqual(poll_res.status_code, 200)
+        msgs = poll_res.json()['messages']
+        self.assertTrue(any(m['message'] == 'Sonde vérifiée sur site.' for m in msgs))

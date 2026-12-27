@@ -1,84 +1,52 @@
 #include <ESP8266WiFi.h>
+#include <ESP8266HTTPClient.h>
+#include <WiFiClient.h>
 #include <PubSubClient.h>
 #include <DHT.h>
 
 // ============================================================
-// 1. CONFIGURATION MATERIELLE (ESP8266 + DHT11 + LED)
+// 1. CONFIGURATION MATERIELLE (ESP8266 + DHT11)
 // ============================================================
-#define DHTPIN D2                 // Capteur DHT11 sur D2 (GPIO4)
+#define DHTPIN D2       // Capteur DHT11 sur D2 (GPIO4)
 #define DHTTYPE DHT11
-#define LED_EXT_PIN D1            // LED externe sur D1 (GPIO5) + resistance 220 Ohm -> GND
-#define LED_BOARD_PIN LED_BUILTIN // LED bleue integree sur l'ESP8266 (active LOW)
 
 DHT dht(DHTPIN, DHTTYPE);
 
 // ============================================================
-// 2. CONFIGURATION WI-FI (2.4 GHz OBLIGATOIRE) ET BROKER MQTT
+// 2. CONFIGURATION WI-FI (2.4 GHz OBLIGATOIRE)
 // ============================================================
 const char* WIFI_SSID     = "Et@ehei";
 const char* WIFI_PASSWORD = "eheio2023";
 
-const char* MQTT_BROKER   = "broker.hivemq.com";
-const int   MQTT_PORT     = 1883;
+// ============================================================
+// 3. DOUBLE ENVOI : PYTHONANYWHERE (HTTP) + PC LOCAL (MQTT)
+// ============================================================
+const char* DEVICE_ID  = "esp8266-001";
 
-const char* DEVICE_ID       = "esp8266-001";
-const char* TOPIC_DHT       = "ahmed972/sensors/esp8266-001/dht11";
-const char* TOPIC_LED_CMD   = "ahmed972/devices/esp8266-001/cmd/led";
-const char* TOPIC_LED_STATE = "ahmed972/devices/esp8266-001/state/led";
+// Serveur PythonAnywhere (fonctionne sur plan gratuit, port 80)
+const char* SERVER_URL = "http://ahmed972.pythonanywhere.com/api/post";
 
-const unsigned long PUBLISH_INTERVAL_MS   = 10000; // Envoi toutes les 10 secondes
-const unsigned long RECONNECT_INTERVAL_MS = 5000;
+// Broker MQTT public (pour reception instantanee sur votre PC local)
+const char* MQTT_BROKER = "broker.hivemq.com";
+const int   MQTT_PORT   = 1883;
+const char* TOPIC_DHT   = "ahmed972/sensors/esp8266-001/dht11";
 
-WiFiClient espClient;
-PubSubClient mqttClient(espClient);
+const unsigned long SEND_INTERVAL_MS      = 10000; // Une mesure toutes les 10 secondes
+const unsigned long RECONNECT_INTERVAL_MS = 10000;
 
-unsigned long lastPublishMs   = 0;
+WiFiClient mqttNetClient;
+PubSubClient mqttClient(mqttNetClient);
+
+unsigned long lastSendMs      = 0;
 unsigned long lastReconnectMs = 0;
-bool firstPublishDone         = false;
+bool firstSendDone            = false;
 
 // ============================================================
-// 3. PILOTAGE DE LA LED (Externe D1 + Integree LED_BUILTIN)
-// ============================================================
-void setLedState(bool on) {
-  digitalWrite(LED_EXT_PIN, on ? HIGH : LOW);    // LED externe : HIGH = allumee
-  digitalWrite(LED_BOARD_PIN, on ? LOW : HIGH);  // LED integree : LOW = allumee
-}
-
-// ============================================================
-// 4. RECEPTION DES COMMANDES MQTT (LED ON / OFF depuis Django)
-// ============================================================
-void mqttCallback(char* topic, byte* payload, unsigned int length) {
-  String message = "";
-  for (unsigned int i = 0; i < length; i++) {
-    message += (char)payload[i];
-  }
-  message.trim();
-  message.toUpperCase();
-
-  Serial.print("[MQTT RECU] Topic: ");
-  Serial.print(topic);
-  Serial.print(" | Message: ");
-  Serial.println(message);
-
-  if (String(topic) == TOPIC_LED_CMD) {
-    if (message == "ON" || message == "1") {
-      setLedState(true);
-      Serial.println("=> LED ALLUMEE (ON)");
-      mqttClient.publish(TOPIC_LED_STATE, "ON");
-    } else if (message == "OFF" || message == "0") {
-      setLedState(false);
-      Serial.println("=> LED ETEINTE (OFF)");
-      mqttClient.publish(TOPIC_LED_STATE, "OFF");
-    }
-  }
-}
-
-// ============================================================
-// 5. DIAGNOSTIC + CONNEXION WI-FI COMPATIBLE ROUTEURE WI-FI 6
+// 4. DIAGNOSTIC + CONNEXION WI-FI (COMPATIBLE WI-FI 6 / WPA2)
 // ============================================================
 const char* wifiStatusText(wl_status_t st) {
   switch (st) {
-    case WL_NO_SSID_AVAIL:  return "SSID introuvable (hors portee ou 5GHz)";
+    case WL_NO_SSID_AVAIL:  return "SSID introuvable (hors portee ou reseau 5GHz)";
     case WL_CONNECT_FAILED: return "Echec connexion (WPA3/Wi-Fi 6 ou mot de passe refuse)";
     case WL_WRONG_PASSWORD: return "Mot de passe incorrect";
     case WL_DISCONNECTED:   return "Deconnecte (handshake refuse par le routeur)";
@@ -111,13 +79,12 @@ void scanAndPrintNetworks() {
 void connectWiFi() {
   if (WiFi.status() == WL_CONNECTED) return;
 
-  // Correctifs indispensables pour routeurs Wi-Fi 6 (802.11ax / WPA2-WPA3)
   WiFi.persistent(false);
   WiFi.disconnect(true);
   delay(200);
   WiFi.mode(WIFI_STA);
   WiFi.setSleepMode(WIFI_NONE_SLEEP);
-  WiFi.setPhyMode(WIFI_PHY_MODE_11G); // Force mode 802.11g (evite le blocage sur routeurs 802.11ax)
+  WiFi.setPhyMode(WIFI_PHY_MODE_11G);
 
   while (WiFi.status() != WL_CONNECTED) {
     Serial.print("\nConnexion Wi-Fi a [");
@@ -139,7 +106,7 @@ void connectWiFi() {
       Serial.print(" -> ");
       Serial.println(wifiStatusText(st));
       scanAndPrintNetworks();
-      Serial.println("Nouvelle tentative dans 5 secondes (ou utilisez un partage de connexion 2.4 GHz / WPA2)...");
+      Serial.println("Nouvelle tentative dans 5 secondes...");
       delay(5000);
     }
   }
@@ -150,11 +117,12 @@ void connectWiFi() {
 }
 
 // ============================================================
-// 6. CONNEXION AU BROKER MQTT
+// 5. CONNEXION MQTT NON-BLOQUANTE (POUR PC LOCAL)
 // ============================================================
-bool reconnectMQTT() {
+void tryConnectMQTT() {
+  if (mqttClient.connected()) return;
   String clientId = "ahmed972-" + String(DEVICE_ID) + "-" + String(ESP.getChipId(), HEX) + "-" + String(random(1000, 9999));
-  Serial.print("Connexion MQTT vers ");
+  Serial.print("[MQTT] Connexion a ");
   Serial.print(MQTT_BROKER);
   Serial.print(":");
   Serial.print(MQTT_PORT);
@@ -162,40 +130,77 @@ bool reconnectMQTT() {
 
   if (mqttClient.connect(clientId.c_str())) {
     Serial.println("CONNECTE !");
-    mqttClient.subscribe(TOPIC_LED_CMD);
-    Serial.print("Abonne au topic LED : ");
-    Serial.println(TOPIC_LED_CMD);
-    return true;
   } else {
-    Serial.print("ECHEC, code rc=");
-    Serial.println(mqttClient.state());
-    return false;
+    Serial.print("Indisponible (rc=");
+    Serial.print(mqttClient.state());
+    Serial.println(") - HTTP PythonAnywhere reste actif.");
   }
 }
 
 // ============================================================
-// 7. SETUP
+// 6. ENVOI HTTP POST VERS PYTHONANYWHERE
+// ============================================================
+void sendToPythonAnywhere(float temperature, float humidity) {
+  WiFiClient httpClient;
+  HTTPClient http;
+  http.setTimeout(8000);
+
+  String json = "{\"device_id\":\"" + String(DEVICE_ID)
+              + "\",\"temp\":" + String(temperature, 1)
+              + ",\"hum\":" + String(humidity, 1) + "}";
+
+  if (http.begin(httpClient, SERVER_URL)) {
+    http.addHeader("Content-Type", "application/json");
+    int httpCode = http.POST(json);
+    Serial.print("[HTTP PythonAnywhere] Code=");
+    Serial.print(httpCode);
+    if (httpCode > 0) {
+      Serial.print(" | Reponse=");
+      Serial.println(http.getString());
+    } else {
+      Serial.print(" | Erreur=");
+      Serial.println(http.errorToString(httpCode));
+    }
+    http.end();
+  } else {
+    Serial.println("[HTTP PythonAnywhere] Impossible d'initialiser la connexion");
+  }
+}
+
+// ============================================================
+// 7. ENVOI MQTT VERS PC LOCAL (HIVEMQ)
+// ============================================================
+void sendToMQTT(float temperature, float humidity) {
+  if (!mqttClient.connected()) return;
+
+  String json = "{\"temperature\":" + String(temperature, 1)
+              + ",\"humidity\":" + String(humidity, 1) + "}";
+
+  if (mqttClient.publish(TOPIC_DHT, json.c_str())) {
+    Serial.print("[MQTT Local] ");
+    Serial.print(TOPIC_DHT);
+    Serial.print(" -> ");
+    Serial.println(json);
+  } else {
+    Serial.println("[MQTT Local] Echec publication");
+  }
+}
+
+// ============================================================
+// 8. SETUP & LOOP
 // ============================================================
 void setup() {
   Serial.begin(115200);
   delay(500);
   randomSeed(micros());
 
-  pinMode(LED_EXT_PIN, OUTPUT);
-  pinMode(LED_BOARD_PIN, OUTPUT);
-  setLedState(false);
-
   dht.begin();
   connectWiFi();
 
   mqttClient.setServer(MQTT_BROKER, MQTT_PORT);
-  mqttClient.setCallback(mqttCallback);
-  reconnectMQTT();
+  tryConnectMQTT();
 }
 
-// ============================================================
-// 8. LOOP (PUBLIE DHT11 + ECOUTE COMMANDES LED EN TEMPS REEL)
-// ============================================================
 void loop() {
   if (WiFi.status() != WL_CONNECTED) {
     connectWiFi();
@@ -203,38 +208,33 @@ void loop() {
 
   unsigned long now = millis();
 
+  // Reconnexion MQTT non-bloquante (ne bloque jamais l'envoi HTTP PythonAnywhere)
   if (!mqttClient.connected()) {
     if (now - lastReconnectMs >= RECONNECT_INTERVAL_MS) {
       lastReconnectMs = now;
-      reconnectMQTT();
+      tryConnectMQTT();
     }
-    return;
+  } else {
+    mqttClient.loop();
   }
 
-  mqttClient.loop();
-
-  if ((!firstPublishDone && now >= 2000) || (now - lastPublishMs >= PUBLISH_INTERVAL_MS)) {
-    firstPublishDone = true;
-    lastPublishMs = now;
+  // Envoi d'une mesure apres 2s, puis toutes les 10s
+  if ((!firstSendDone && now >= 2000) || (now - lastSendMs >= SEND_INTERVAL_MS)) {
+    firstSendDone = true;
+    lastSendMs = now;
 
     float temperature = dht.readTemperature();
     float humidity    = dht.readHumidity();
 
     if (isnan(temperature) || isnan(humidity)) {
-      Serial.println("Erreur lecture DHT11 (verifiez cablage sur D2)");
+      Serial.println("[DHT11] Erreur lecture capteur (verifiez cablage sur D2)");
       return;
     }
 
-    String json = "{\"temperature\":" + String(temperature, 1)
-                + ",\"humidity\":" + String(humidity, 1) + "}";
+    // 1. Envoi direct vers PythonAnywhere (HTTP POST /api/post)
+    sendToPythonAnywhere(temperature, humidity);
 
-    if (mqttClient.publish(TOPIC_DHT, json.c_str())) {
-      Serial.print("[MQTT PUBLIE] ");
-      Serial.print(TOPIC_DHT);
-      Serial.print(" -> ");
-      Serial.println(json);
-    } else {
-      Serial.println("[MQTT ERREUR] Echec publication DHT11");
-    }
+    // 2. Envoi direct vers PC local via MQTT (HiveMQ)
+    sendToMQTT(temperature, humidity);
   }
 }
