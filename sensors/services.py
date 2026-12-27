@@ -2,16 +2,16 @@ from django.utils import timezone
 from .models import Incident, IncidentMessage
 from .notifications import trigger_all_alerts_async, send_resolution_notification_async
 
-# Plage normale Cold Chain inclusive : 2.0 °C à 8.0 °C
-TEMP_MIN = 2.0
-TEMP_MAX = 8.0
+# Plage normale inclusive : 10.0 °C à 20.0 °C
+TEMP_MIN = 10.0
+TEMP_MAX = 20.0
 
 
 def traiter_mesure(mesure):
     """
     Logique métier Cold Chain :
-    - Plage normale inclusive [2.0 °C ; 8.0 °C]
-    - Ouvre un incident si t < 2 ou t > 8
+    - Plage normale inclusive [10.0 °C ; 20.0 °C]
+    - Ouvre un incident si t < 10 ou t > 20
     - Actualise temperature_min et temperature_max tant que l'incident est en cours
     - Clôture l'incident au retour dans la normale (sans modifier min/max ni les ACK)
     - Ignore les valeurs None

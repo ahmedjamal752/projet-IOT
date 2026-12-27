@@ -33,52 +33,58 @@ OUTPUT_JSON = Path(__file__).resolve().parent / "cold_chain_model.json"
 
 def generate_cold_chain_dataset(n_minutes: int = 43200, seed: int = 42):
     """
-    Reproduit fidèlement la dynamique physique du dataset TP Cold Chain
+    Génère un dataset réaliste calibré pour la plage ColdChain [10.0 °C – 20.0 °C]
     (30 jours à 1 mesure/minute = 43 200 points) :
-    - Cycle compresseur entre ~3.6 °C et ~5.6 °C
-    - Ouvertures de porte provoquant des pics thermiques (jusqu'à 11-12 °C)
-    - Dérives lentes / pannes compresseur et refroidissements progressifs
-    - Humidité corrélée (40% à 75%)
+    - Régulation normale entre ~12.5 °C et ~17.5 °C
+    - Ouvertures de porte / surchauffes provoquant des pics thermiques (jusqu'à 27-29 °C)
+    - Refroidissements excessifs (< 10 °C) et retours en plage normale
+    - Humidité corrélée (35% à 80%)
     """
     rng = np.random.default_rng(seed)
     temps = np.zeros(n_minutes, dtype=np.float64)
     hums = np.zeros(n_minutes, dtype=np.float64)
 
-    t = 4.6
-    h = 58.0
-    compressor_on = False
+    t = 15.0
+    h = 54.0
+    cooling_on = False
     door_remaining = 0
     power_out_remaining = 0
+    cold_drop_remaining = 0
 
     for i in range(n_minutes):
-        ambient = 23.5 + 2.5 * math.sin(2.0 * math.pi * (i % 1440) / 1440.0)
+        ambient = 28.5 + 3.0 * math.sin(2.0 * math.pi * (i % 1440) / 1440.0)
 
-        # Événements réalistes (ouverture porte / coupure courte)
+        # Événements réalistes (ouverture porte / panne / sur-refroidissement)
         if door_remaining == 0 and rng.random() < 0.0045:
-            door_remaining = int(rng.integers(4, 18))
-        if power_out_remaining == 0 and rng.random() < 0.00025:
-            power_out_remaining = int(rng.integers(25, 65))
+            door_remaining = int(rng.integers(5, 18))
+        if power_out_remaining == 0 and rng.random() < 0.0003:
+            power_out_remaining = int(rng.integers(25, 60))
+        if cold_drop_remaining == 0 and rng.random() < 0.0012:
+            cold_drop_remaining = int(rng.integers(8, 20))
 
         if power_out_remaining > 0:
-            compressor_on = False
+            cooling_on = False
             power_out_remaining -= 1
         else:
-            if t >= 5.5:
-                compressor_on = True
-            elif t <= 3.7:
-                compressor_on = False
+            if t >= 17.6:
+                cooling_on = True
+            elif t <= 12.6:
+                cooling_on = False
 
         # Bilan thermique par minute
-        dt_heat = 0.018 * (ambient - t) / 18.0
+        dt_heat = 0.022 * (ambient - t) / 14.0
         if door_remaining > 0:
-            dt_heat += 0.24 + rng.normal(0.0, 0.03)
+            dt_heat += 0.34 + rng.normal(0.0, 0.04)
             door_remaining -= 1
-        if compressor_on:
-            dt_heat -= 0.11 + rng.normal(0.0, 0.015)
+        if cooling_on:
+            dt_heat -= 0.16 + rng.normal(0.0, 0.02)
+        if cold_drop_remaining > 0:
+            dt_heat -= 0.28 + rng.normal(0.0, 0.03)
+            cold_drop_remaining -= 1
 
-        t = float(np.clip(t + dt_heat + rng.normal(0.0, 0.045), 0.5, 14.5))
-        target_h = 62.0 - 1.2 * (t - 4.5) + (6.0 if door_remaining > 0 else 0.0)
-        h = float(np.clip(h + 0.15 * (target_h - h) + rng.normal(0.0, 0.8), 30.0, 88.0))
+        t = float(np.clip(t + dt_heat + rng.normal(0.0, 0.06), 5.0, 31.0))
+        target_h = 56.0 - 0.9 * (t - 15.0) + (5.0 if door_remaining > 0 else 0.0)
+        h = float(np.clip(h + 0.15 * (target_h - h) + rng.normal(0.0, 0.8), 25.0, 88.0))
 
         temps[i] = t
         hums[i] = h

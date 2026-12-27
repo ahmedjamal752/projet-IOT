@@ -80,7 +80,7 @@ class ColdChainValidationTests(TestCase):
         self.assertIn(self.client.get('/api/get').status_code, (401, 403))
 
         with patch('sensors.services.trigger_all_alerts_async'), patch('sensors.services.send_resolution_notification_async'):
-            post_res = self._post_temp(5.0)
+            post_res = self._post_temp(15.0)
             self.assertEqual(post_res.status_code, 201)
 
         # Mauvais mot de passe refusé
@@ -114,66 +114,66 @@ class ColdChainValidationTests(TestCase):
     def test_09_part_c_full_temperature_sequence(self, _mock_res, _mock_alert):
         self.assertEqual(Incident.objects.count(), 0)
 
-        # 5 °C -> Aucun nouvel incident
-        self.assertEqual(self._post_temp(5).status_code, 201)
+        # 15 °C -> Aucun nouvel incident (plage normale 10..20 °C)
+        self.assertEqual(self._post_temp(15).status_code, 201)
         self.assertEqual(Incident.objects.count(), 0)
 
-        # 9 °C -> Ouverture : min=max=9
-        self.assertEqual(self._post_temp(9).status_code, 201)
+        # 22 °C -> Ouverture : min=max=22
+        self.assertEqual(self._post_temp(22).status_code, 201)
         self.assertEqual(Incident.objects.count(), 1)
         inc = Incident.objects.first()
         self.assertTrue(inc.en_cours)
-        self.assertEqual(inc.temperature_min, 9.0)
-        self.assertEqual(inc.temperature_max, 9.0)
+        self.assertEqual(inc.temperature_min, 22.0)
+        self.assertEqual(inc.temperature_max, 22.0)
 
-        # 11 °C -> Même incident, max=11
-        self.assertEqual(self._post_temp(11).status_code, 201)
+        # 25 °C -> Même incident, max=25
+        self.assertEqual(self._post_temp(25).status_code, 201)
         self.assertEqual(Incident.objects.count(), 1)
         inc.refresh_from_db()
-        self.assertEqual(inc.temperature_min, 9.0)
-        self.assertEqual(inc.temperature_max, 11.0)
+        self.assertEqual(inc.temperature_min, 22.0)
+        self.assertEqual(inc.temperature_max, 25.0)
 
-        # 1 °C -> Même incident, min=1
-        self.assertEqual(self._post_temp(1).status_code, 201)
+        # 8 °C -> Même incident, min=8
+        self.assertEqual(self._post_temp(8).status_code, 201)
         self.assertEqual(Incident.objects.count(), 1)
         inc.refresh_from_db()
-        self.assertEqual(inc.temperature_min, 1.0)
-        self.assertEqual(inc.temperature_max, 11.0)
+        self.assertEqual(inc.temperature_min, 8.0)
+        self.assertEqual(inc.temperature_max, 25.0)
 
-        # 6 °C -> Clôture, durée = fin - début, extrêmes inchangés
-        self.assertEqual(self._post_temp(6).status_code, 201)
+        # 16 °C -> Clôture, durée = fin - début, extrêmes inchangés
+        self.assertEqual(self._post_temp(16).status_code, 201)
         self.assertEqual(Incident.objects.count(), 1)
         inc.refresh_from_db()
         self.assertFalse(inc.en_cours)
         self.assertIsNotNone(inc.fin)
         self.assertEqual(inc.duree, inc.fin - inc.debut)
-        self.assertEqual(inc.temperature_min, 1.0)
-        self.assertEqual(inc.temperature_max, 11.0)
+        self.assertEqual(inc.temperature_min, 8.0)
+        self.assertEqual(inc.temperature_max, 25.0)
 
-        # 2 puis 8 °C (bornes inclusives) -> Aucun nouvel incident
-        self.assertEqual(self._post_temp(2).status_code, 201)
-        self.assertEqual(self._post_temp(8).status_code, 201)
+        # 10 puis 20 °C (bornes inclusives) -> Aucun nouvel incident
+        self.assertEqual(self._post_temp(10).status_code, 201)
+        self.assertEqual(self._post_temp(20).status_code, 201)
         self.assertEqual(Incident.objects.count(), 1)
 
-        # 9 °C -> Nouvel incident ouvert
-        self.assertEqual(self._post_temp(9).status_code, 201)
+        # 22 °C -> Nouvel incident ouvert
+        self.assertEqual(self._post_temp(22).status_code, 201)
         self.assertEqual(Incident.objects.count(), 2)
         inc2 = Incident.objects.filter(en_cours=True).first()
         self.assertIsNotNone(inc2)
-        self.assertEqual(inc2.temperature_min, 9.0)
-        self.assertEqual(inc2.temperature_max, 9.0)
+        self.assertEqual(inc2.temperature_min, 22.0)
+        self.assertEqual(inc2.temperature_max, 22.0)
 
         # null -> Aucun changement d'état
         self.assertEqual(self._post_temp(None).status_code, 201)
         self.assertEqual(Incident.objects.count(), 2)
         inc2.refresh_from_db()
         self.assertTrue(inc2.en_cours)
-        self.assertEqual(inc2.temperature_min, 9.0)
-        self.assertEqual(inc2.temperature_max, 9.0)
+        self.assertEqual(inc2.temperature_min, 22.0)
+        self.assertEqual(inc2.temperature_max, 22.0)
 
     @patch('sensors.services.trigger_all_alerts_async')
     def test_07_08_independent_ack_and_no_double_ack(self, _mock_alert):
-        self._post_temp(9.5)
+        self._post_temp(23.5)
         inc = Incident.objects.first()
         ack_url = reverse('ack', args=[inc.pk])
 
@@ -332,7 +332,7 @@ class ColdChainValidationTests(TestCase):
         self.assertEqual(self.client.post('/api/led/', {'state': 'ON'}).status_code, 404)
 
         # Injection de 5 mesures pour alimenter la prédiction IA (+15 min)
-        for temp in (4.5, 5.0, 5.4, 5.8, 6.2):
+        for temp in (14.5, 15.0, 15.6, 16.2, 16.8):
             Dht11.objects.create(temp=temp, hum=52.0)
 
         pred = get_temperature_prediction_15min()
@@ -354,7 +354,7 @@ class ColdChainValidationTests(TestCase):
 
     @patch('sensors.services.trigger_all_alerts_async')
     def test_12_teams_chat_workspace_and_live_ajax(self, _mock_alert):
-        self._post_temp(9.8)
+        self._post_temp(23.8)
         inc = Incident.objects.first()
         self.assertIsNotNone(inc)
 

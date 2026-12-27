@@ -590,7 +590,7 @@ def export_csv(request):
 @require_POST
 def simulate_reading(request):
     """
-    Module de simulation pour tester les seuils Cold Chain (2°C - 8°C),
+    Module de simulation pour tester les seuils Cold Chain (10°C - 20°C),
     la prédiction IA (+15 min), l'ouverture, l'escalade et la clôture d'incidents.
     """
     if _is_admin_only(request.user):
@@ -604,7 +604,7 @@ def simulate_reading(request):
 
     if action == 'single':
         try:
-            temp = float(request.POST.get('temp', 5.0))
+            temp = float(request.POST.get('temp', 15.0))
             hum = float(request.POST.get('hum', 45.0))
         except ValueError:
             messages.error(request, "Valeurs numériques invalides pour le test.")
@@ -616,20 +616,20 @@ def simulate_reading(request):
 
     elif action == 'batch_alerts_4':
         for _ in range(4):
-            dht = Dht11.objects.create(temp=9.5, hum=60.0)
+            dht = Dht11.objects.create(temp=23.5, hum=60.0)
             traiter_mesure(dht)
-        messages.success(request, "Simulation réussie : 4 mesures hors seuil (9.5°C) injectées.")
+        messages.success(request, "Simulation réussie : 4 mesures hors seuil (23.5°C) injectées.")
 
     elif action == 'batch_alerts_7':
         for _ in range(7):
-            dht = Dht11.objects.create(temp=11.0, hum=65.0)
+            dht = Dht11.objects.create(temp=26.0, hum=65.0)
             traiter_mesure(dht)
-        messages.success(request, "Simulation réussie : 7 mesures hors seuil (11.0°C) injectées.")
+        messages.success(request, "Simulation réussie : 7 mesures hors seuil (26.0°C) injectées.")
 
     elif action == 'resolve':
-        dht = Dht11.objects.create(temp=5.0, hum=45.0)
+        dht = Dht11.objects.create(temp=15.0, hum=45.0)
         traiter_mesure(dht)
-        messages.success(request, "Simulation réussie : Température conforme (5.0°C) injectée. Incident clôturé !")
+        messages.success(request, "Simulation réussie : Température conforme (15.0°C) injectée. Incident clôturé !")
 
     return redirect(request.META.get('HTTP_REFERER', '/dashboard/'))
 

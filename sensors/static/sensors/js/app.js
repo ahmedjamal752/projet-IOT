@@ -279,8 +279,8 @@
         temps: [],
         hums: [],
         aiPrediction: null,
-        tempMin: 2,
-        tempMax: 8,
+        tempMin: 10,
+        tempMax: 20,
         selectedDate: '',
         windowSize: 'all',
         lastDt: null,
@@ -473,8 +473,8 @@
             chartState.temps = Array.isArray(p.temps) ? p.temps : [];
             chartState.hums = Array.isArray(p.hums) ? p.hums : [];
             chartState.aiPrediction = p.aiPrediction || null;
-            chartState.tempMin = parseFloat(String(p.tempMin).replace(',', '.')) || 2;
-            chartState.tempMax = parseFloat(String(p.tempMax).replace(',', '.')) || 8;
+            chartState.tempMin = parseFloat(String(p.tempMin).replace(',', '.')) || 10;
+            chartState.tempMax = parseFloat(String(p.tempMax).replace(',', '.')) || 20;
             chartState.selectedDate = p.selectedDate || '';
         } catch (_) {
             return;
