@@ -37,9 +37,79 @@ def _log_to_incident(incident, message):
         logger.warning(f"Impossible d'enregistrer le message d'incident: {e}")
 
 
+def _send_email_via_https(recipient, subject, message_body):
+    """
+    Envoi d'e-mail via HTTPS (contourne le blocage SMTP port 587 sur PythonAnywhere gratuit).
+    Supporte au choix :
+      1. EMAIL_WEBHOOK_URL : Google Apps Script (envoie directement depuis votre Gmail, gratuit)
+      2. BREVO_API_KEY     : API Brevo (api.brevo.com)
+      3. RESEND_API_KEY    : API Resend (api.resend.com)
+    Retourne (sent: bool, provider_or_error: str | None).
+    """
+    webhook_url = os.getenv('EMAIL_WEBHOOK_URL', '').strip().strip('"').strip("'")
+    if webhook_url:
+        try:
+            res = requests.post(
+                webhook_url,
+                json={"to": recipient, "subject": subject, "body": message_body},
+                timeout=10,
+                allow_redirects=True,
+            )
+            if res.status_code == 200:
+                return True, "Gmail HTTPS (Apps Script)"
+            return False, f"Webhook HTTP {res.status_code}: {res.text[:140]}"
+        except Exception as e:
+            return False, f"Erreur Webhook HTTPS : {e}"
+
+    brevo_key = os.getenv('BREVO_API_KEY', '').strip().strip('"').strip("'")
+    if brevo_key:
+        try:
+            sender = os.getenv('EMAIL_HOST_USER', recipient).strip().strip('"').strip("'") or recipient
+            res = requests.post(
+                "https://api.brevo.com/v3/smtp/email",
+                headers={"api-key": brevo_key, "Content-Type": "application/json"},
+                json={
+                    "sender": {"name": "ColdChain IoT", "email": sender},
+                    "to": [{"email": recipient}],
+                    "subject": subject,
+                    "textContent": message_body,
+                },
+                timeout=10,
+            )
+            if res.status_code in (200, 201, 202):
+                return True, "Brevo HTTPS"
+            return False, f"Brevo HTTP {res.status_code}: {res.text[:140]}"
+        except Exception as e:
+            return False, f"Erreur Brevo : {e}"
+
+    resend_key = os.getenv('RESEND_API_KEY', '').strip().strip('"').strip("'")
+    if resend_key:
+        try:
+            res = requests.post(
+                "https://api.resend.com/emails",
+                headers={"Authorization": f"Bearer {resend_key}", "Content-Type": "application/json"},
+                json={
+                    "from": "ColdChain IoT <onboarding@resend.dev>",
+                    "to": [recipient],
+                    "subject": subject,
+                    "text": message_body,
+                },
+                timeout=10,
+            )
+            if res.status_code in (200, 201):
+                return True, "Resend HTTPS"
+            return False, f"Resend HTTP {res.status_code}: {res.text[:140]}"
+        except Exception as e:
+            return False, f"Erreur Resend : {e}"
+
+    return False, None
+
+
 def send_alert_email(temp, incident=None):
     """
-    Envoie un email d'alerte d'urgence via SMTP Gmail (Django 6 MAILERS).
+    Envoie un email d'alerte d'urgence :
+    - Via HTTPS (Google Apps Script / Brevo / Resend) si configuré (compatible PythonAnywhere gratuit)
+    - Sinon via SMTP Gmail (Django 6 MAILERS, 100 % fonctionnel en local)
     """
     recipient = getattr(settings, 'ALERT_EMAIL_RECIPIENT', 'jamaleddineahmed972@gmail.com')
     temp_min = 10.0
@@ -76,7 +146,23 @@ Veuillez intervenir rapidement et acquitter l'incident depuis la plateforme :
 --
 ColdChain Monitoring · Supervision IoT Automatique
 """
+    # 1. Priorité HTTPS (fonctionne sur PythonAnywhere gratuit sans port SMTP 587)
+    https_ok, https_info = _send_email_via_https(recipient, subject, message_body)
+    if https_ok:
+        logger.info(f"Email d'alerte envoyé via {https_info} à {recipient}")
+        _log_to_incident(incident, f"Email d'urgence envoyé à {recipient} via {https_info} (Temp: {temp:.1f} °C)")
+        return True
+    if https_info:
+        logger.warning(f"Échec email HTTPS ({https_info}), tentative SMTP...")
+
+    # 2. SMTP Gmail classique (100 % fonctionnel en local)
     try:
+        mailer_backend = getattr(settings, 'MAILERS', {}).get('default', {}).get('BACKEND', '')
+        if 'console' in mailer_backend.lower():
+            logger.warning("Email SMTP non configuré (ConsoleEmailBackend actif, .env manquant).")
+            _log_to_incident(incident, "Email SMTP non configuré sur ce serveur (.env manquant).")
+            return False
+
         from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'iot-alerts@system.local')
         send_mail(
             subject=subject,
@@ -284,23 +370,27 @@ def send_resolution_notification_async(temp, incident=None):
             except Exception as e:
                 logger.error(f"Erreur Telegram résolution : {e}")
 
-        # 2. Email de résolution
-        try:
-            from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'iot-alerts@system.local')
-            send_mail(
-                subject=f"[RÉSOLU ColdChain] Température stabilisée à {temp:.1f} °C",
-                message=(
-                    f"Bonjour Ahmed,\n\n"
-                    f"La température du système ColdChain est revenue à la normale ({temp:.1f} °C).\n"
-                    f"Incident #{incident_id} clôturé le {date_str}.\n\n"
-                    f"Consultez le tableau de bord : https://ahmed972.pythonanywhere.com/dashboard/\n"
-                ),
-                from_email=from_email,
-                recipient_list=[recipient],
-                fail_silently=True,
-            )
-        except Exception as e:
-            logger.error(f"Erreur email résolution : {e}")
+        # 2. Email de résolution (HTTPS prioritaire pour PythonAnywhere gratuit, sinon SMTP)
+        res_subject = f"[RÉSOLU ColdChain] Température stabilisée à {temp:.1f} °C"
+        res_body = (
+            f"Bonjour Ahmed,\n\n"
+            f"La température du système ColdChain est revenue à la normale ({temp:.1f} °C).\n"
+            f"Incident #{incident_id} clôturé le {date_str}.\n\n"
+            f"Consultez le tableau de bord : https://ahmed972.pythonanywhere.com/dashboard/\n"
+        )
+        https_ok, _ = _send_email_via_https(recipient, res_subject, res_body)
+        if not https_ok:
+            try:
+                from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'iot-alerts@system.local')
+                send_mail(
+                    subject=res_subject,
+                    message=res_body,
+                    from_email=from_email,
+                    recipient_list=[recipient],
+                    fail_silently=True,
+                )
+            except Exception as e:
+                logger.error(f"Erreur email résolution : {e}")
 
     if _is_pythonanywhere():
         _worker()

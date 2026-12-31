@@ -182,8 +182,8 @@ TWILIO_WHATSAPP_NUMBER = os.getenv('TWILIO_WHATSAPP_NUMBER', '')
 
 # Configuration Email Django 6 (MAILERS)
 # Console par défaut pour voir les emails dans le terminal, ou SMTP Gmail si identifiants fournis
-_GMAIL_USER = os.getenv('EMAIL_HOST_USER', '')
-_GMAIL_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '')
+_GMAIL_USER = os.getenv('EMAIL_HOST_USER', '').strip().strip('"').strip("'")
+_GMAIL_PASSWORD = os.getenv('EMAIL_HOST_PASSWORD', '').strip().strip('"').strip("'")
 
 if _GMAIL_USER and _GMAIL_PASSWORD:
     MAILERS = {
