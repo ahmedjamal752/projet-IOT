@@ -52,7 +52,7 @@ def _send_email_via_https(recipient, subject, message_body):
             res = requests.post(
                 webhook_url,
                 json={"to": recipient, "subject": subject, "body": message_body},
-                timeout=10,
+                timeout=3,
                 allow_redirects=True,
             )
             if res.status_code == 200:
@@ -155,7 +155,10 @@ ColdChain Monitoring · Supervision IoT Automatique
     if https_info:
         logger.warning(f"Échec email HTTPS ({https_info}), tentative SMTP...")
 
-    # 2. SMTP Gmail classique (100 % fonctionnel en local)
+    # 2. SMTP Gmail classique (100 % fonctionnel en local ; ignoré sur PythonAnywhere gratuit où le port 587 est bloqué)
+    if _is_pythonanywhere():
+        return False
+
     try:
         mailer_backend = getattr(settings, 'MAILERS', {}).get('default', {}).get('BACKEND', '')
         if 'console' in mailer_backend.lower():
@@ -268,7 +271,7 @@ def send_alert_telegram(temp, incident=None):
             "parse_mode": "HTML",
             "disable_notification": False,
         }
-        res = requests.post(url, json=payload, timeout=8)
+        res = requests.post(url, json=payload, timeout=4)
         if res.status_code == 200 and res.json().get("ok"):
             logger.info("Notification Telegram transmise avec succès")
             _log_to_incident(incident, f"Alerte Telegram envoyée (Sonnerie & Vibreur déclenchés, Temp: {temp:.1f} °C)")
