@@ -492,7 +492,7 @@
     }
 
     /* ----------------------------------------------------------------------
-       6. Live Telemetry Sync (10s)
+       6. Live Telemetry Sync (3s · No-Cache · Local Morocco Time)
        ---------------------------------------------------------------------- */
     function initLiveSync() {
         const toggle = document.getElementById('ccLiveToggle');
@@ -501,13 +501,25 @@
         const tempEl = document.getElementById('kpiTempValue');
         const humEl = document.getElementById('kpiHumValue');
         const tempBadge = document.getElementById('kpiTempBadge');
+        const freshnessDot = document.getElementById('freshnessDot');
+        const freshnessText = document.getElementById('freshnessText');
         const openEl = document.getElementById('kpiOpenIncidents');
         const closedEl = document.getElementById('kpiClosedIncidents');
         const syncTimeEl = document.getElementById('lastSyncTime');
+        const readingsTbody = document.querySelector('#readingsTable tbody');
 
         if (!tempEl && !humEl) return;
 
         let active = true;
+        let lastReadingId = null;
+        if (readingsTbody) {
+            const firstIdCell = readingsTbody.querySelector('tr td:first-child');
+            if (firstIdCell) {
+                const parsed = parseInt((firstIdCell.textContent || '').replace('#', '').trim(), 10);
+                if (!Number.isNaN(parsed)) lastReadingId = parsed;
+            }
+        }
+
         if (tempEl) {
             updateRangeNeedle(
                 parseFloat(tempEl.dataset.temp),
@@ -519,19 +531,66 @@
         if (toggle) {
             toggle.addEventListener('click', () => {
                 active = !active;
-                if (label) label.textContent = active ? 'Auto 10s' : 'En pause';
+                if (label) label.textContent = active ? 'Auto 3s' : 'En pause';
                 if (dot) dot.className = 'cc-dot ' + (active ? 'ok' : 'muted');
             });
+        }
+
+        function prependReadingRow(data) {
+            if (!readingsTbody || !data.id || data.temp === null || data.temp === undefined) return;
+            if (lastReadingId !== null && data.id <= lastReadingId) return;
+            lastReadingId = data.id;
+
+            const t = Number(data.temp);
+            const h = data.hum !== null && data.hum !== undefined ? Number(data.hum) : null;
+            const minT = chartState.tempMin;
+            const maxT = chartState.tempMax;
+            const isOk = t >= minT && t <= maxT;
+            const badgeHtml = isOk
+                ? '<span class="cc-badge ok">Conforme</span>'
+                : (t > maxT ? '<span class="cc-badge err">Trop chaud</span>' : '<span class="cc-badge info">Trop froid</span>');
+            let devText = '0.0 °C';
+            let devColor = 'var(--cc-ink-3)';
+            if (t > maxT) {
+                devText = `+${(t - maxT).toFixed(1)} °C`;
+                devColor = 'var(--cc-err)';
+            } else if (t < minT) {
+                devText = `${(t - minT).toFixed(1)} °C`;
+                devColor = 'var(--cc-info)';
+            }
+
+            const tr = document.createElement('tr');
+            tr.dataset.status = isOk ? 'conforme' : 'alerte';
+            tr.innerHTML = `
+                <td class="mono" style="color: var(--cc-ink-3);">#${data.id}</td>
+                <td class="mono" style="font-size: 12px;">${escapeHtml(data.device_id || 'esp8266-001')}</td>
+                <td class="mono" style="color: var(--cc-ink-2);">${escapeHtml(data.dt_display || '')}</td>
+                <td class="mono fw-semibold" style="color: ${isOk ? 'var(--cc-ok)' : 'var(--cc-err)'};">${t.toFixed(1)} °C</td>
+                <td class="mono" style="color: var(--cc-info);">${h !== null ? h.toFixed(1) + ' %' : '—'}</td>
+                <td>${badgeHtml}</td>
+                <td><span class="mono" style="color: ${devColor}; font-weight: ${isOk ? '400' : '600'};">${devText}</span></td>
+            `;
+            readingsTbody.insertBefore(tr, readingsTbody.firstChild);
         }
 
         async function poll() {
             if (!active || document.hidden) return;
             try {
-                const res = await fetch('/api/dashboard-data/', { headers: { 'Accept': 'application/json' } });
+                const res = await fetch('/api/dashboard-data/?_=' + Date.now(), {
+                    cache: 'no-store',
+                    headers: { 'Accept': 'application/json', 'Cache-Control': 'no-cache' }
+                });
                 if (!res.ok) return;
                 const data = await res.json();
 
                 if (data.ai_prediction) updateAiPredictionUI(data.ai_prediction);
+
+                if (freshnessText && data.freshness_status) {
+                    freshnessText.textContent = data.freshness_status;
+                }
+                if (freshnessDot) {
+                    freshnessDot.className = 'cc-dot ' + (data.is_delayed ? 'err' : 'ok');
+                }
 
                 if (data.temp !== null && data.temp !== undefined && tempEl) {
                     const num = Number(data.temp);
@@ -556,9 +615,9 @@
                 }
 
                 if (data.dt && data.dt !== chartState.lastDt && data.temp !== null) {
-                    const dtObj = new Date(data.dt);
-                    if (!Number.isNaN(dtObj.getTime())) {
-                        const apiDate = dtObj.toISOString().slice(0, 10);
+                    const apiDate = data.dt_date || '';
+                    const lbl = data.dt_time || '';
+                    if (apiDate && lbl) {
                         if (chartState.selectedDate && apiDate > chartState.selectedDate) {
                             chartState.selectedDate = apiDate;
                             chartState.labels = [];
@@ -566,7 +625,6 @@
                             chartState.hums = [];
                         }
                         if (!chartState.selectedDate || apiDate === chartState.selectedDate) {
-                            const lbl = dtObj.toISOString().slice(11, 19);
                             if (chartState.labels[chartState.labels.length - 1] !== lbl) {
                                 chartState.labels.push(lbl);
                                 chartState.temps.push(Number(data.temp));
@@ -579,6 +637,7 @@
                                 renderCharts();
                             }
                         }
+                        prependReadingRow(data);
                         chartState.lastDt = data.dt;
                     }
                 }
@@ -587,7 +646,8 @@
             } catch (_) {}
         }
 
-        window.setInterval(poll, 10000);
+        window.setTimeout(poll, 800);
+        window.setInterval(poll, 3000);
     }
 
     /* ----------------------------------------------------------------------

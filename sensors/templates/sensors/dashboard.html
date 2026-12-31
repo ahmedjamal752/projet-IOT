@@ -32,8 +32,8 @@
     <div class="cc-hero-primary">
         <div class="cc-hero-top">
             <span class="cc-eyebrow">
-                <span class="cc-dot {% if is_delayed %}err{% else %}ok{% endif %}"></span>
-                <span>{{ freshness_status }}</span>
+                <span id="freshnessDot" class="cc-dot {% if is_delayed %}err{% else %}ok{% endif %}"></span>
+                <span id="freshnessText">{{ freshness_status }}</span>
             </span>
             <span id="kpiTempBadge" class="cc-badge {% if latest_reading and latest_reading.temp >= temp_min and latest_reading.temp <= temp_max %}ok{% else %}err{% endif %}">
                 {% if latest_reading and latest_reading.temp >= temp_min and latest_reading.temp <= temp_max %}Conforme{% else %}Hors plage{% endif %}

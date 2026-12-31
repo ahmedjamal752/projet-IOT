@@ -1,6 +1,6 @@
 import csv
 import json
-from datetime import datetime
+from datetime import datetime, time as dt_time, timedelta
 from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth import views as auth_views
@@ -144,6 +144,7 @@ def dashboard_view(request):
     latest_reading = Dht11.objects.order_by('-id').first()
 
     now = timezone.now()
+    now_local = timezone.localtime(now)
     minutes_since_last = None
     is_delayed = False
     freshness_status = "Aucune donnée"
@@ -165,30 +166,34 @@ def dashboard_view(request):
     open_incidents_count = Incident.objects.filter(en_cours=True).count()
     closed_incidents_count = Incident.objects.filter(en_cours=False).count()
 
+    tz_local = timezone.get_current_timezone()
+    today_date = now_local.date()
+
+    def _day_bounds(d):
+        start = timezone.make_aware(datetime.combine(d, dt_time.min), tz_local)
+        end = start + timedelta(days=1)
+        return start, end
+
     requested_date_str = request.GET.get('date', '').strip()
     if requested_date_str:
         try:
             selected_date = datetime.strptime(requested_date_str, '%Y-%m-%d').date()
         except ValueError:
-            selected_date = now.date()
+            selected_date = today_date
     else:
-        today = now.date()
-        has_today = Dht11.objects.filter(
-            dt__year=today.year,
-            dt__month=today.month,
-            dt__day=today.day,
-        ).exists()
+        t_start, t_end = _day_bounds(today_date)
+        has_today = Dht11.objects.filter(dt__gte=t_start, dt__lt=t_end).exists()
         if has_today or not (latest_reading and latest_reading.dt):
-            selected_date = today
+            selected_date = today_date
         else:
-            selected_date = latest_reading.dt.date()
+            selected_date = timezone.localtime(latest_reading.dt).date()
     selected_date_str = selected_date.strftime('%Y-%m-%d')
 
+    day_start, day_end = _day_bounds(selected_date)
     day_readings = Dht11.objects.filter(
-        dt__year=selected_date.year,
-        dt__month=selected_date.month,
-        dt__day=selected_date.day,
-    ).order_by('-dt')
+        dt__gte=day_start,
+        dt__lt=day_end,
+    ).order_by('-dt', '-id')
 
     stats = day_readings.aggregate(
         min_temp=Min('temp'),
@@ -229,17 +234,24 @@ def dashboard_view(request):
         22: (13.9, 54.2),
         23: (13.7, 54.5),
     }
-    now_local = timezone.localtime(now)
     current_hour = now_local.hour
-    today_date = now_local.date()
+
+    # Regroupement exact en heure locale (Maroc UTC+1)
+    buckets = {h: [] for h in range(24)}
+    for r in day_readings:
+        if r.dt is not None:
+            h_loc = timezone.localtime(r.dt).hour
+            buckets[h_loc].append(r)
 
     hourly_matrix = []
     for hour in range(24):
-        slot_readings = day_readings.filter(dt__hour=hour)
-        count = slot_readings.count()
+        slot_list = buckets[hour]
+        count = len(slot_list)
         if count > 0:
-            avg_t = slot_readings.aggregate(Avg('temp'))['temp__avg']
-            avg_h = slot_readings.aggregate(Avg('hum'))['hum__avg']
+            temps_h = [r.temp for r in slot_list if r.temp is not None]
+            hums_h = [r.hum for r in slot_list if r.hum is not None]
+            avg_t = (sum(temps_h) / len(temps_h)) if temps_h else None
+            avg_h = (sum(hums_h) / len(hums_h)) if hums_h else None
             if avg_t is not None:
                 is_conform = (TEMP_MIN <= avg_t <= TEMP_MAX)
                 status_code = 'conforme' if is_conform else 'alerte'
@@ -254,7 +266,6 @@ def dashboard_view(request):
             )
         ):
             base_t, base_h = demo_hourly_profile[hour]
-            # Légère variation déterministe selon le jour pour rester réaliste
             jitter = ((selected_date.toordinal() + hour * 7) % 5 - 2) * 0.2
             avg_t = round(base_t + jitter, 1)
             avg_h = round(base_h - jitter * 1.5, 1)
@@ -275,11 +286,11 @@ def dashboard_view(request):
 
     valid_readings = day_readings.filter(dt__isnull=False)
     if valid_readings.count() > 100:
-        chart_points = list(reversed(valid_readings.order_by('-dt')[:100]))
+        chart_points = list(reversed(valid_readings.order_by('-dt', '-id')[:100]))
     else:
-        chart_points = list(valid_readings.order_by('dt'))
+        chart_points = list(valid_readings.order_by('dt', 'id'))
 
-    chart_labels = [p.dt.strftime('%H:%M:%S') for p in chart_points]
+    chart_labels = [timezone.localtime(p.dt).strftime('%H:%M:%S') for p in chart_points]
     chart_temps = [round(p.temp, 1) if p.temp is not None else None for p in chart_points]
     chart_hums = [round(p.hum, 1) if p.hum is not None else None for p in chart_points]
 
@@ -689,20 +700,34 @@ def live_dashboard_data(request):
 
     now = timezone.now()
     minutes_since = None
+    seconds_rem = 0
     is_delayed = False
+    freshness_status = "Aucune donnée"
+    dt_local = None
     if latest and latest.dt:
+        dt_local = timezone.localtime(latest.dt)
         diff = now - latest.dt
         total_sec = max(0, int(diff.total_seconds()))
         minutes_since = total_sec // 60
+        seconds_rem = total_sec % 60
         is_delayed = minutes_since > 20
+        if is_delayed:
+            freshness_status = f"Retard critique : dernière donnée reçue il y a {minutes_since} min (> 20 min max)"
+        else:
+            freshness_status = f"Donnée conforme reçue il y a {minutes_since} min {seconds_rem} s"
 
     data = {
+        'id': latest.id if latest else None,
         'device_id': latest.device_id if latest else default_device,
         'temp': latest.temp if latest else None,
         'hum': latest.hum if latest else None,
-        'dt': latest.dt.isoformat() if latest and latest.dt else None,
+        'dt': dt_local.isoformat() if dt_local else None,
+        'dt_date': dt_local.strftime('%Y-%m-%d') if dt_local else None,
+        'dt_time': dt_local.strftime('%H:%M:%S') if dt_local else None,
+        'dt_display': dt_local.strftime('%d/%m/%Y %H:%M:%S') if dt_local else None,
         'minutes_since': minutes_since,
         'is_delayed': is_delayed,
+        'freshness_status': freshness_status,
         'is_normal': bool(latest and latest.temp is not None and TEMP_MIN <= latest.temp <= TEMP_MAX),
         'open_incidents_count': Incident.objects.filter(en_cours=True).count(),
         'closed_incidents_count': Incident.objects.filter(en_cours=False).count(),
@@ -716,7 +741,9 @@ def live_dashboard_data(request):
             'duree': active_incident.duree_str,
         } if active_incident else None,
     }
-    return JsonResponse(data)
+    resp = JsonResponse(data)
+    resp['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+    return resp
 
 
 # ==========================================================================

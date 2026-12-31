@@ -18,7 +18,7 @@
             } catch (_) {}
         })();
     </script>
-    <link href="{% static 'sensors/css/design-system.css' %}?v=8" rel="stylesheet">
+    <link href="{% static 'sensors/css/design-system.css' %}?v=9" rel="stylesheet">
     {% block extra_head %}{% endblock %}
 </head>
 <body>
@@ -43,9 +43,9 @@
                     </button>
 
                     {% if not is_admin_only %}
-                        <button type="button" id="ccLiveToggle" class="cc-btn cc-btn-sm" title="Activer ou mettre en pause la mise à jour toutes les 10 secondes">
+                        <button type="button" id="ccLiveToggle" class="cc-btn cc-btn-sm" title="Activer ou mettre en pause la mise à jour temps réel toutes les 3 secondes">
                             <span id="ccLiveDot" class="cc-dot ok"></span>
-                            <span id="ccLiveLabel" class="mono">Auto 10s</span>
+                            <span id="ccLiveLabel" class="mono">Auto 3s</span>
                         </button>
                     {% endif %}
 
@@ -102,7 +102,7 @@
     <div id="ccToasts" class="cc-toasts" aria-live="polite" aria-atomic="true"></div>
 
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
-    <script src="{% static 'sensors/js/app.js' %}?v=8"></script>
+    <script src="{% static 'sensors/js/app.js' %}?v=9"></script>
     {% block extra_scripts %}{% endblock %}
 </body>
 </html>

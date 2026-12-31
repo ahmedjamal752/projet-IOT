@@ -31,7 +31,7 @@ const char* MQTT_BROKER = "broker.hivemq.com";
 const int   MQTT_PORT   = 1883;
 const char* TOPIC_DHT   = "ahmed972/sensors/esp8266-001/dht11";
 
-const unsigned long SEND_INTERVAL_MS      = 10000; // Une mesure toutes les 10 secondes
+const unsigned long SEND_INTERVAL_MS      = 5000;  // Une mesure toutes les 5 secondes (synchro temps reel)
 const unsigned long RECONNECT_INTERVAL_MS = 10000;
 
 WiFiClient mqttNetClient;
