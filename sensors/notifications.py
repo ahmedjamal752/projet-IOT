@@ -2,30 +2,36 @@ import os
 import urllib.parse
 import threading
 import logging
-from datetime import datetime, timedelta
+from datetime import datetime
 import requests
 from django.conf import settings
 from django.core.mail import send_mail
+from django.db import close_old_connections
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
 
-# Anti-flood / Cooldown pour éviter de spammer le téléphone et l'email
+# Anti-flood / Cooldown : 60 s minimum entre 2 rafales non-forcées
 _LAST_ALERT_TIME = None
-_ALERT_COOLDOWN_SECONDS = 300  # 5 minutes de répit minimum entre 2 rafales d'alertes externes
+_ALERT_COOLDOWN_SECONDS = 60
+
+
+def _is_pythonanywhere():
+    return bool(os.getenv('PYTHONANYWHERE_DOMAIN') or os.getenv('PYTHONANYWHERE_SITE'))
 
 
 def _log_to_incident(incident, message):
-    """Ajoute une trace système dans le chatgroup de l'incident."""
+    """Ajoute une trace système dans le Chat Équipe de l'incident."""
     if not incident:
         return
     try:
+        close_old_connections()
         from .models import IncidentMessage
         IncidentMessage.objects.create(
             incident=incident,
             auteur="Système Alertes",
             message=message,
-            is_system=True
+            is_system=True,
         )
     except Exception as e:
         logger.warning(f"Impossible d'enregistrer le message d'incident: {e}")
@@ -33,38 +39,42 @@ def _log_to_incident(incident, message):
 
 def send_alert_email(temp, incident=None):
     """
-    Envoie un email d'alerte d'urgence à l'adresse spécifiée.
+    Envoie un email d'alerte d'urgence via SMTP Gmail (Django 6 MAILERS).
     """
     recipient = getattr(settings, 'ALERT_EMAIL_RECIPIENT', 'jamaleddineahmed972@gmail.com')
-    subject = f"🚨 [ALERTE CRITIQUE IOT] Dépassement de température : {temp:.1f}°C"
-    
+    temp_min = 10.0
+    temp_max = 20.0
+    try:
+        from .services import TEMP_MIN, TEMP_MAX
+        temp_min, temp_max = TEMP_MIN, TEMP_MAX
+    except Exception:
+        pass
+
+    subject = f"[ALERTE CRITIQUE ColdChain] Température hors plage : {temp:.1f} °C"
     date_str = timezone.localtime(timezone.now()).strftime('%d/%m/%Y à %H:%M:%S')
     incident_id = incident.id if incident else 'N/A'
     compteur = incident.compteur_alertes if incident else 1
 
     message_body = f"""Bonjour Ahmed,
 
-⚠️ ALERTE CRITIQUE DÉTECTÉE SUR VOTRE SYSTÈME IOT DHT11 !
+ALERTE CRITIQUE DÉTECTÉE SUR VOTRE SYSTÈME COLDCHAIN (ESP8266 + DHT11).
 
 Détails de l'anomalie :
 --------------------------------------------------
-• Température mesurée : {temp:.1f} °C (Seuil maximal dépassé)
-• Date & Heure : {date_str}
-• Incident ID : #{incident_id}
-• Niveau d'alerte / Compteur : {compteur}
-• Destinataire : {recipient}
+- Température mesurée : {temp:.1f} °C (plage conforme : {temp_min:.0f} °C – {temp_max:.0f} °C)
+- Date & Heure : {date_str}
+- Incident ID : #{incident_id}
+- Niveau / Compteur d'alertes : {compteur}
+- Destinataire : {recipient}
 --------------------------------------------------
 
-Le téléphone (+212696860564) a été notifié par WhatsApp et un appel d'urgence (sonnerie + vibreur) a été déclenché.
+Une alerte Telegram avec sonnerie et vibreur a également été déclenchée.
+Veuillez intervenir rapidement et acquitter l'incident depuis la plateforme :
+- Tableau de bord : https://ahmed972.pythonanywhere.com/dashboard/
+- Incidents : https://ahmed972.pythonanywhere.com/incidents/
 
-Veuillez intervenir rapidement sur votre installation.
-
-Accès plateforme :
-- Dashboard : http://localhost:8000/dashboard/
-- Gestionnaire d'Incidents : http://localhost:8000/incidents/
-
--- 
-Système de Surveillance IoT Automatique
+--
+ColdChain Monitoring · Supervision IoT Automatique
 """
     try:
         from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'iot-alerts@system.local')
@@ -76,39 +86,32 @@ Système de Surveillance IoT Automatique
             fail_silently=False,
         )
         logger.info(f"Email d'alerte envoyé avec succès à {recipient}")
-        _log_to_incident(incident, f"📧 Email d'urgence envoyé à {recipient} (Temp: {temp:.1f}°C)")
+        _log_to_incident(incident, f"Email d'urgence envoyé à {recipient} (Temp: {temp:.1f} °C)")
         return True
     except Exception as e:
         logger.error(f"Échec de l'envoi de l'email à {recipient}: {e}")
-        _log_to_incident(incident, f"⚠️ Erreur envoi email ({recipient}) : {e}")
+        _log_to_incident(incident, f"Erreur envoi email ({recipient}) : {e}")
         return False
 
 
 def send_alert_whatsapp(temp, incident=None):
     """
-    Envoie un message WhatsApp avec mot-clé d'urgence au numéro de téléphone.
-    Prend en charge :
-    1. Green-API (Scannage QR code WhatsApp direct - très simple et stable)
-    2. CallMeBot (Gratuit)
-    3. Twilio WhatsApp officiel
+    Envoi WhatsApp optionnel (uniquement si Green-API, CallMeBot ou Twilio est configuré).
     """
     phone = getattr(settings, 'ALERT_PHONE_NUMBER', '+212696860564')
     date_str = timezone.localtime(timezone.now()).strftime('%H:%M:%S')
     incident_id = incident.id if incident else 'N/A'
 
-    # Texte formaté pour WhatsApp (avec balises grasses * et mot-clé pour sonnerie/vibreur)
     text_content = (
-        f"🚨 *[ALERTE DHT11 - CRITIQUE]* 🚨\n\n"
-        f"⚠️ *Température anormale :* {temp:.1f}°C\n"
-        f"🕒 *Heure :* {date_str}\n"
-        f"🆔 *Incident :* #{incident_id}\n\n"
-        f"🔔 *ATTENTION :* Seuil de température dépassé ! Le vibreur et la sonnerie d'urgence ont été activés.\n"
-        f"👉 Vérifiez le dashboard : http://localhost:8000/dashboard/"
+        f"[ALERTE COLDCHAIN - CRITIQUE]\n\n"
+        f"Température anormale : {temp:.1f} °C\n"
+        f"Heure : {date_str}\n"
+        f"Incident : #{incident_id}\n"
+        f"Dashboard : https://ahmed972.pythonanywhere.com/dashboard/"
     )
 
     success = False
 
-    # 1. Option Green-API (QR Code WhatsApp - 100% fonctionnel et direct)
     green_id = getattr(settings, 'GREEN_API_INSTANCE_ID', os.getenv('GREEN_API_INSTANCE_ID', '')).strip()
     green_token = getattr(settings, 'GREEN_API_TOKEN', os.getenv('GREEN_API_TOKEN', '')).strip()
     if green_id and green_token:
@@ -116,75 +119,59 @@ def send_alert_whatsapp(temp, incident=None):
             clean_digits = ''.join(filter(str.isdigit, phone))
             chat_id = f"{clean_digits}@c.us"
             url = f"https://api.green-api.com/waInstance{green_id}/sendMessage/{green_token}"
-            payload = {"chatId": chat_id, "message": text_content}
-            res = requests.post(url, json=payload, timeout=10)
+            res = requests.post(url, json={"chatId": chat_id, "message": text_content}, timeout=6)
             if res.status_code == 200:
-                logger.info(f"WhatsApp envoyé via Green-API à {phone}")
-                _log_to_incident(incident, f"📱 WhatsApp envoyé avec succès au {phone} via Green-API")
+                _log_to_incident(incident, f"WhatsApp envoyé au {phone} via Green-API")
                 success = True
-            else:
-                logger.warning(f"Green-API code {res.status_code} : {res.text}")
         except Exception as e:
             logger.error(f"Erreur Green-API : {e}")
 
-    # 2. Option CallMeBot
     callmebot_apikey = getattr(settings, 'CALLMEBOT_API_KEY', os.getenv('CALLMEBOT_API_KEY', '')).strip()
     if not success and callmebot_apikey:
         try:
             encoded_text = urllib.parse.quote(text_content)
             clean_phone = phone.replace('+', '')
             url = f"https://api.callmebot.com/whatsapp.php?phone={clean_phone}&text={encoded_text}&apikey={callmebot_apikey}"
-            res = requests.get(url, timeout=10)
+            res = requests.get(url, timeout=6)
             if res.status_code == 200:
-                logger.info(f"WhatsApp envoyé via CallMeBot à {phone}")
-                _log_to_incident(incident, f"📱 WhatsApp envoyé avec succès au {phone} via CallMeBot")
+                _log_to_incident(incident, f"WhatsApp envoyé au {phone} via CallMeBot")
                 success = True
-            else:
-                logger.warning(f"CallMeBot code {res.status_code} : {res.text}")
         except Exception as e:
             logger.error(f"Erreur CallMeBot : {e}")
-
-    # 3. Option Twilio WhatsApp
-    twilio_sid = getattr(settings, 'TWILIO_ACCOUNT_SID', os.getenv('TWILIO_ACCOUNT_SID', '')).strip()
-    twilio_token = getattr(settings, 'TWILIO_AUTH_TOKEN', os.getenv('TWILIO_AUTH_TOKEN', '')).strip()
-    twilio_wa_from = getattr(settings, 'TWILIO_WHATSAPP_NUMBER', os.getenv('TWILIO_WHATSAPP_NUMBER', '')).strip()
-
-    if not success and twilio_sid and twilio_token and twilio_wa_from:
-        try:
-            from twilio.rest import Client
-            client = Client(twilio_sid, twilio_token)
-            wa_to = f"whatsapp:{phone}" if not phone.startswith("whatsapp:") else phone
-            wa_from = f"whatsapp:{twilio_wa_from}" if not twilio_wa_from.startswith("whatsapp:") else twilio_wa_from
-
-            msg = client.messages.create(body=text_content, from_=wa_from, to=wa_to)
-            logger.info(f"WhatsApp envoyé via Twilio à {phone}")
-            _log_to_incident(incident, f"📱 WhatsApp envoyé au {phone} via Twilio")
-            success = True
-        except Exception as e:
-            logger.error(f"Erreur Twilio : {e}")
 
     return success
 
 
 def send_alert_telegram(temp, incident=None):
     """
-    Envoie une alerte Telegram instantanée (100% gratuit, fiable, sonnerie d'alarme et vibreur sur le smartphone).
+    Envoie une alerte Telegram instantanée (sonnerie + vibreur sur smartphone).
+    Fonctionne en local ET sur PythonAnywhere gratuit (HTTPS api.telegram.org autorisé).
     """
-    bot_token = getattr(settings, 'TELEGRAM_BOT_TOKEN', os.getenv('TELEGRAM_BOT_TOKEN', '')).strip()
-    chat_id = getattr(settings, 'TELEGRAM_CHAT_ID', os.getenv('TELEGRAM_CHAT_ID', '')).strip()
+    bot_token = getattr(settings, 'TELEGRAM_BOT_TOKEN', os.getenv('TELEGRAM_BOT_TOKEN', '')).strip().strip('"').strip("'")
+    chat_id = getattr(settings, 'TELEGRAM_CHAT_ID', os.getenv('TELEGRAM_CHAT_ID', '')).strip().strip('"').strip("'")
 
     if not bot_token or not chat_id:
+        logger.warning("Telegram non configuré : TELEGRAM_BOT_TOKEN ou TELEGRAM_CHAT_ID manquant.")
+        _log_to_incident(incident, "Telegram non configuré sur ce serveur (.env manquant).")
         return False
 
-    date_str = timezone.localtime(timezone.now()).strftime('%H:%M:%S')
+    temp_min, temp_max = 10.0, 20.0
+    try:
+        from .services import TEMP_MIN, TEMP_MAX
+        temp_min, temp_max = TEMP_MIN, TEMP_MAX
+    except Exception:
+        pass
+
+    date_str = timezone.localtime(timezone.now()).strftime('%d/%m/%Y %H:%M:%S')
     incident_id = incident.id if incident else 'N/A'
 
     msg = (
-        f"🚨 <b>ALERTE CRITIQUE IOT - TEMPERATURE</b> 🚨\n\n"
-        f"⚠️ <b>Température :</b> {temp:.1f}°C\n"
+        f"🚨 <b>ALERTE CRITIQUE COLDCHAIN</b> 🚨\n\n"
+        f"⚠️ <b>Température :</b> {temp:.1f} °C (plage {temp_min:.0f}–{temp_max:.0f} °C)\n"
         f"🕒 <b>Heure :</b> {date_str}\n"
         f"🆔 <b>Incident :</b> #{incident_id}\n\n"
-        f"🔔 <i>Le téléphone sonne et vibre. Vérifiez immédiatement l'installation !</i>"
+        f"🔔 <i>Intervention requise immédiatement !</i>\n"
+        f"👉 https://ahmed972.pythonanywhere.com/incidents/"
     )
 
     try:
@@ -193,25 +180,26 @@ def send_alert_telegram(temp, incident=None):
             "chat_id": chat_id,
             "text": msg,
             "parse_mode": "HTML",
-            "disable_notification": False  # Force la sonnerie et le vibreur !
+            "disable_notification": False,
         }
-        res = requests.post(url, json=payload, timeout=10)
-        if res.status_code == 200:
+        res = requests.post(url, json=payload, timeout=8)
+        if res.status_code == 200 and res.json().get("ok"):
             logger.info("Notification Telegram transmise avec succès")
-            _log_to_incident(incident, f"📢 Alerte Telegram envoyée (Sonnerie & Vibreur déclenchés)")
+            _log_to_incident(incident, f"Alerte Telegram envoyée (Sonnerie & Vibreur déclenchés, Temp: {temp:.1f} °C)")
             return True
         else:
-            logger.warning(f"Telegram API a répondu : {res.text}")
+            logger.warning(f"Telegram API a répondu ({res.status_code}) : {res.text}")
+            _log_to_incident(incident, f"Erreur Telegram ({res.status_code}) : {res.text[:160]}")
     except Exception as e:
         logger.error(f"Erreur Telegram : {e}")
+        _log_to_incident(incident, f"Erreur connexion Telegram : {e}")
 
     return False
 
 
 def trigger_phone_call_alert(temp, incident=None):
     """
-    Déclenche un appel vocal automatique vers le téléphone pour le faire SONNER et VIBRER.
-    Utilise l'API Twilio Voice (fait sonner n'importe quel smartphone avec sonnerie + vibreur natif).
+    Déclenche un appel vocal Twilio si configuré (optionnel).
     """
     phone = getattr(settings, 'ALERT_PHONE_NUMBER', '+212696860564')
     twilio_sid = getattr(settings, 'TWILIO_ACCOUNT_SID', os.getenv('TWILIO_ACCOUNT_SID', '')).strip()
@@ -222,45 +210,25 @@ def trigger_phone_call_alert(temp, incident=None):
         try:
             from twilio.rest import Client
             client = Client(twilio_sid, twilio_token)
-            
-            # Message vocal prononcé en français lors du décrochage
             twiml = (
-                f'<Response>'
-                f'<Say language="fr-FR" voice="alice">'
-                f'Attention ! Alerte critique de température du capteur I O T. '
-                f'La température a atteint {temp:.1f} degrés Celsius. '
-                f'Veuillez intervenir immédiatement sur le système.'
-                f'</Say>'
-                f'</Response>'
+                f'<Response><Say language="fr-FR" voice="alice">'
+                f'Attention ! Alerte critique ColdChain. La température a atteint {temp:.1f} degrés Celsius.'
+                f'</Say></Response>'
             )
-
-            call = client.calls.create(
-                twiml=twiml,
-                to=phone,
-                from_=twilio_phone
-            )
-            logger.info(f"Appel vocal Twilio déclenché vers {phone} (SID: {call.sid})")
-            _log_to_incident(incident, f"🔔 Appel vocal déclenché vers {phone} (Sonnerie + Vibreur actif, Call SID: {call.sid})")
+            call = client.calls.create(twiml=twiml, to=phone, from_=twilio_phone)
+            _log_to_incident(incident, f"Appel vocal Twilio déclenché vers {phone} (SID: {call.sid})")
             return True
         except Exception as e:
-            logger.error(f"Erreur déclenchement appel vocal Twilio : {e}")
-            _log_to_incident(incident, f"⚠️ Erreur déclenchement appel Twilio ({phone}) : {e}")
+            logger.error(f"Erreur appel vocal Twilio : {e}")
             return False
-    else:
-        # Simulation / log de l'action de sonnerie et vibreur
-        _log_to_incident(
-            incident,
-            f"🔔 [Sonnerie & Vibreur prêts] Appel vers {phone} configuré. "
-            f"(Associez TWILIO_ACCOUNT_SID / TWILIO_PHONE_NUMBER ou utilisez MacroDroid sur Android déclenché par le mot-clé WhatsApp '[ALERTE DHT11]')."
-        )
-        return False
+    return False
 
 
 def trigger_all_alerts_async(temp, incident=None, force=False):
     """
-    Déclenche l'ensemble des 3 alertes (Email, WhatsApp, Appel/Sonnerie/Vibreur)
-    de manière asynchrone (dans un thread d'arrière-plan) pour ne pas ralentir le serveur.
-    Applique une règle de Cooldown pour éviter le flood.
+    Déclenche les alertes (Telegram + Email + WhatsApp/Twilio si configurés).
+    - Sur PythonAnywhere WSGI : exécution directe (les threads daemon sont coupés par WSGI).
+    - En local : exécution asynchrone non-bloquante.
     """
     global _LAST_ALERT_TIME
 
@@ -274,54 +242,68 @@ def trigger_all_alerts_async(temp, incident=None, force=False):
     _LAST_ALERT_TIME = now
 
     def _worker():
-        logger.info(f"Exécution des alertes d'urgence pour Temp={temp:.1f}°C...")
+        close_old_connections()
+        logger.info(f"Exécution des alertes ColdChain pour Temp={temp:.1f}°C...")
+        send_alert_telegram(temp, incident)
         send_alert_email(temp, incident)
         send_alert_whatsapp(temp, incident)
-        send_alert_telegram(temp, incident)
         trigger_phone_call_alert(temp, incident)
 
-    thread = threading.Thread(target=_worker, daemon=True)
-    thread.start()
+    if _is_pythonanywhere():
+        _worker()
+    else:
+        thread = threading.Thread(target=_worker, daemon=True)
+        thread.start()
 
 
 def send_resolution_notification_async(temp, incident=None):
     """
-    Notifie par WhatsApp et Email que la température est revenue à la normale.
+    Notifie par Telegram et Email que la température est revenue à la normale.
     """
     def _worker():
+        close_old_connections()
         recipient = getattr(settings, 'ALERT_EMAIL_RECIPIENT', 'jamaleddineahmed972@gmail.com')
-        phone = getattr(settings, 'ALERT_PHONE_NUMBER', '+212696860564')
         date_str = timezone.localtime(timezone.now()).strftime('%d/%m/%Y à %H:%M:%S')
+        incident_id = incident.id if incident else 'N/A'
 
-        # 1. Email de résolution
+        # 1. Telegram de résolution
+        bot_token = getattr(settings, 'TELEGRAM_BOT_TOKEN', os.getenv('TELEGRAM_BOT_TOKEN', '')).strip().strip('"').strip("'")
+        chat_id = getattr(settings, 'TELEGRAM_CHAT_ID', os.getenv('TELEGRAM_CHAT_ID', '')).strip().strip('"').strip("'")
+        if bot_token and chat_id:
+            try:
+                msg = (
+                    f"✅ <b>RÉSOLU — COLDCHAIN</b>\n\n"
+                    f"Température revenue à la normale : <b>{temp:.1f} °C</b>\n"
+                    f"🆔 Incident #{incident_id} clôturé le {date_str}."
+                )
+                requests.post(
+                    f"https://api.telegram.org/bot{bot_token}/sendMessage",
+                    json={"chat_id": chat_id, "text": msg, "parse_mode": "HTML"},
+                    timeout=8,
+                )
+            except Exception as e:
+                logger.error(f"Erreur Telegram résolution : {e}")
+
+        # 2. Email de résolution
         try:
             from_email = getattr(settings, 'DEFAULT_FROM_EMAIL', 'iot-alerts@system.local')
             send_mail(
-                subject=f"✅ [RÉSOLU IOT] Température stabilisée à {temp:.1f}°C",
+                subject=f"[RÉSOLU ColdChain] Température stabilisée à {temp:.1f} °C",
                 message=(
                     f"Bonjour Ahmed,\n\n"
-                    f"La température du système IoT est revenue à la normale ({temp:.1f} °C).\n"
-                    f"Date de résolution : {date_str}\n"
-                    f"Incident clôturé avec succès.\n\n"
-                    f"Consultez l'historique : http://localhost:8000/dashboard/\n"
+                    f"La température du système ColdChain est revenue à la normale ({temp:.1f} °C).\n"
+                    f"Incident #{incident_id} clôturé le {date_str}.\n\n"
+                    f"Consultez le tableau de bord : https://ahmed972.pythonanywhere.com/dashboard/\n"
                 ),
                 from_email=from_email,
                 recipient_list=[recipient],
-                fail_silently=True
+                fail_silently=True,
             )
-        except Exception:
-            pass
+        except Exception as e:
+            logger.error(f"Erreur email résolution : {e}")
 
-        # 2. WhatsApp de résolution
-        callmebot_apikey = getattr(settings, 'CALLMEBOT_API_KEY', os.getenv('CALLMEBOT_API_KEY', '')).strip()
-        if callmebot_apikey:
-            try:
-                msg = f"✅ *[RÉSOLUTION IOT]* La température est redevenue normale ({temp:.1f}°C) le {date_str}. Incident clôturé."
-                clean_phone = phone.replace('+', '')
-                url = f"https://api.callmebot.com/whatsapp.php?phone={clean_phone}&text={urllib.parse.quote(msg)}&apikey={callmebot_apikey}"
-                requests.get(url, timeout=10)
-            except Exception:
-                pass
-
-    thread = threading.Thread(target=_worker, daemon=True)
-    thread.start()
+    if _is_pythonanywhere():
+        _worker()
+    else:
+        thread = threading.Thread(target=_worker, daemon=True)
+        thread.start()
